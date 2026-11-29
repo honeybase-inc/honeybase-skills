@@ -165,6 +165,23 @@ input ApiKeyScopesInput {
   maxConcurrency: Int
 }
 
+input AppChartInput {
+  name: String!
+  chartPublicId: String!
+  parameters: [AppChartParameterInput!]!
+  publicAccess: Boolean
+}
+
+input AppChartOptionsFromInput {
+  dashboardPublicId: String!
+  filterId: String!
+}
+
+input AppChartParameterInput {
+  name: String!
+  optionsFrom: AppChartOptionsFromInput
+}
+
 input BillingUsageFiltersInput {
   "Honeydrops sources (ai, web_search, web_fetch, browser, sandbox, research, email) or run kinds (workflow, endpoint, agent, tool, poll) to keep."
   kinds: [String!]
@@ -1159,6 +1176,8 @@ type AppData {
   publicAccessRefusal: String
   releaseBlockingEndpoints: [AppReleaseEndpoint!]!
   embedRefusal: String
+  charts: [String!]!
+  releasedCharts: [String!]!
 }
 
 type AppEndpoint {
@@ -1222,7 +1241,9 @@ type AppMutations {
   setAppAgents(publicId: String!, "The COMPLETE list of agents this app may invoke. Anything omitted is undeclared" agentPublicIds: [String!]!): [AppAgent!]
   "Replace the endpoints this app may invoke. Requires canManageReleases and canBuildWorkflows: declaring is a grant, and only someone who may run an endpoint may hand it to an app"
   setAppEndpoints(publicId: String!, "The COMPLETE list of endpoints (process public ids) this app may invoke. Anything omitted is undeclared, and an app session calling an undeclared endpoint is refused with 403 app_endpoint_not_declared" processPublicIds: [String!]!, "Which of processPublicIds a signed-out visitor of the app may call when the app is public (audience public); the rest are members-only. Must be a subset of processPublicIds. Omitted: every still-declared endpoint keeps its current audience" publicProcessPublicIds: [String!]): [AppEndpoint!]
-  "Make an app public or private. Public: anyone with the link may open its RELEASE (never the draft) and call the endpoints it declares with audience public; members-only endpoints answer 403 app_endpoint_members_only to them. Requires canManageReleases and canBuildWorkflows, and turning it on requires a paid plan (not a trial). Takes effect on the next request"
+  "Replace the draft's chart declarations. Requires canManageReleases and canManageDashboards. Every allowed parameter value is visible to every app viewer, including public visitors only when the released declaration explicitly opts in with publicAccess=true (default false); leave a parameter unexposed for a fixed value. Build and release to change the live grant."
+  setAppCharts(publicId: String!, charts: [AppChartInput!]!): [String!]
+  "Make the released app public or private. Anonymous chart data remains limited to charts explicitly marked public in the released version; getApp.releasedCharts names those charts. Draft-only and members-only charts stay private."
   setAppPublicAccess(publicId: String!, enabled: Boolean!): App
   "Where the app's release runs: standalone (its own origin), embed (only as a page on tasks) or both. Requires canManageReleases. An embed-only app can not be public"
   setAppEmbedMode(publicId: String!, "standalone, embed or both" mode: String!): App
@@ -1248,6 +1269,8 @@ type AppQueries {
   getAppBuild(publicId: String!): AppBuild
   "Recent builds of an app, newest first"
   listAppBuilds(publicId: String!): [AppBuild!]
+  "The app draft's version-scoped chart declarations, each as zio-json (same parameter encoding as Dashboards)"
+  listAppCharts(publicId: String!): [String!]
 }
 
 type AppReleaseEndpoint {
