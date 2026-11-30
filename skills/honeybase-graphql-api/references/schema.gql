@@ -2124,6 +2124,8 @@ type FileMutations {
   deleteFiles(publicIds: [String!]!): [FileBatchResultGql!]
   "Add a file you just uploaded to the library: kept, in the folder given. Builders and above (Build workflows, or an owner or admin)."
   addFile("A committed upload of yours (requestWorkflowFileUploadUrl, then commitWorkflowFileUpload)" publicId: String!, "A Files folder; absent leaves it Unfiled" folderId: Long): LibraryFile
+  "A single-use link (60 s) that shows an HTML page from Files on the page host, sandboxed and closed to the network. Only for a page you may see."
+  pageTicket(publicId: String!): String
 }
 
 type FilePageGql {
@@ -2138,8 +2140,10 @@ type FileQueries {
   files("Substring of the file's name (case-insensitive)" query: String, "image, pdf, spreadsheet, document or other" kind: String, "Has this source: run, agent, task, form, conversation, mcp or upload" source: String, "Only files in this Files folder" folderId: Long, "Only files in no folder" unfiled: Boolean, "true: only kept files; false: only files not kept" kept: Boolean, "Created at or after (ISO-8601 date or instant)" since: String, "Created before (ISO-8601 date or instant)" until: String, "Page size, at most 50 (the default)" limit: Int, "The previous page's nextCursor. It pages the default order only (added, newest first); page another order with page" cursor: String, "Order: added (default), updated, size, name or expires" sort: String, "Descending (default: true, false for name). expires ascending lists the soonest to go first" descending: Boolean, "Page by number from 1 (the Files table); returns total and no cursor" page: Int, "Rows per numbered page: 25 (default), 50 or 100" pageSize: Int): FilePageGql
   "One file of the library, if you may see it."
   file(publicId: String!): LibraryFile
-  "A file's library history, newest first: uploaded, kept, unkept, moved, renamed, with who and when. Only for a file you may see."
+  "A file's library history, newest first: uploaded, kept, unkept, moved, renamed, versioned, with who and when. Only for a file you may see."
   history(publicId: String!): [FileHistoryEntry!]
+  "A file's versions you may see, newest first; the file alone when it has none. Only for a file you may see."
+  versions(publicId: String!): [LibraryFile!]
 }
 
 type Folder {
@@ -2454,6 +2458,8 @@ type LibraryFile {
   folderId: Long
   expiresAt: String
   mayDelete: Boolean!
+  version: Int
+  versionCount: Int!
 }
 
 type McpConnectionDetail {
@@ -3199,6 +3205,27 @@ type PlanLimits {
   storageBytes: Long
 }
 
+type PollCheck {
+  nodeName: String!
+  outcome: String!
+  firstAt: String!
+  lastAt: String!
+  checks: Int!
+  totalMs: Long!
+  maxMs: Int!
+  newRows: Int!
+  runsStarted: Int!
+  runIds: [Long!]!
+  error: String
+}
+
+type PollCheckSummary {
+  checks: Long!
+  found: Long!
+  errors: Long!
+  lastCheckAt: String
+}
+
 type PollIntervalOption {
   seconds: Int!
   monthlyRuns: Long!
@@ -3355,6 +3382,10 @@ type ProcessQueries {
   webMonitorStatuses(processId: Long!): [WebMonitorStatus!]
   "The state of each 'When new data appears' trigger of a process's current release: when it last checked and what it found, its next check, the interval actually used, and why it is slowed or paused. Empty when the process has none."
   pollTriggerStatuses(processId: Long!): [PollTriggerStatus!]
+  "The check history of a process's 'When new data appears' triggers, newest first: one entry per check, or per streak of identical quiet checks (nothing new, or skipped), with its outcome, duration, rows found and the runs it started. `from`/`to` (ISO date or datetime) keep the entries that overlap the window; `limit` defaults to 200 (1 to 500). Checks are kept as long as the plan keeps runs."
+  pollChecks(processId: Long!, from: String, to: String, limit: Int): [PollCheck!]
+  "A process's 'When new data appears' checks over the last 24 hours: how many ran, how many found new data, how many failed, and when the last one ran. Null when the process has no such trigger."
+  pollCheckSummary(processId: Long!): PollCheckSummary
   "The interval choices of a 'When new data appears' trigger for this process's organization: each one's run cost over 30 days (0 at 5 minutes or slower, otherwise 1 run per 50 checks) and whether the organization's plan allows it."
   pollIntervalOptions(processId: Long!): [PollIntervalOption!]
   "Changes the builder suggests for a workflow. Today one kind, 'polling_trigger': a Schedule trigger whose only step is a SQL query followed by an If-Else that stops when the query found nothing. Such a chain starts a run on every tick; convertToPollingTrigger replaces it with a 'When new data appears' trigger that checks the same query without starting a run. Empty when there is nothing to suggest. Same access as getWorkflow."
