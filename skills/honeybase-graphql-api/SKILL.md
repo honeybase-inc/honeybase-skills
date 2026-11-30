@@ -1,7 +1,7 @@
 ---
 name: honeybase-graphql-api
 description: Use the Honeybase GraphQL API with an organization API key (hbk_...) — tasks, processes/workflows, runs, teams, schedules, availability, agents. Honeybase is a workflow-automation platform with no public documentation; AI models are not trained on it, so ALWAYS load this skill before writing any query, mutation or integration against a Honeybase server. Includes the full GraphQL schema as a greppable reference.
-version: 2026-11-27
+version: 2026-11-30
 ---
 
 # Honeybase GraphQL API
@@ -53,6 +53,21 @@ Conventions:
 - **Dates**: `LocalDate` = `"2026-07-31"`, `ZonedDateTime` = ISO-8601 (`"2026-07-31T12:00:00Z"`). Entity timestamps come back as ISO-8601 strings.
 - **`JsonString` fields** (e.g. task `metadata`, integration configs) are JSON **encoded as a string** — double-escape when sending, parse after reading.
 - **Permissions**: every operation's docstring in the SDL ends with what it requires (`Requires canManageTasks.`, `Requires Owner or Admin role.`). The key only has the flags granted at creation; grep the docstring before calling and don't retry a `PERMISSION_DENIED`.
+
+## Workflow error policies
+
+Eligible action nodes accept `properties.errorPolicy` with optional `retry` and
+`continueOnError`. Read the current input types in the bundled schema. When saving
+these settings, send `processes.saveWorkflow(errorPolicyAware: true, ...)`: only
+that marker lets the submitted policy set, replace or clear stored settings. An
+omitted policy with the marker clears it. Without the marker (or with false),
+the server preserves stored policies by node name through database-ID remapping.
+Matchers can use `field: reason` with a `FailureReason` name, or `field: httpStatus`
+with one code (for example `429` or `503`); both require `kind: exact` and match
+trusted diagnostics only. Missing diagnostics do not match; HTTP 402 cannot be
+retried or ignored.
+Retries can duplicate external writes and spend Honeydrops on every AI attempt.
+Policies are stored while disabled and execute only when the server enables them.
 
 ## Future process runs
 

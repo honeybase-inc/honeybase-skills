@@ -288,6 +288,21 @@ input NodeConnectionInput {
   targetHandle: String
 }
 
+input NodeContinueOnErrorInput {
+  when: [NodeErrorMatcherInput!]!
+}
+
+input NodeErrorMatcherInput {
+  field: String!
+  pattern: String!
+  kind: String!
+}
+
+input NodeErrorPolicyInput {
+  retry: NodeRetryPolicyInput
+  continueOnError: NodeContinueOnErrorInput
+}
+
 input NodeGqlInput {
   nodeId: Long!
   workflowId: Long!
@@ -302,6 +317,16 @@ input NodePropertiesInput {
   width: Float
   height: Float
   description: String!
+  errorPolicy: NodeErrorPolicyInput
+}
+
+input NodeRetryPolicyInput {
+  maxAttempts: Int!
+  backoff: String!
+  initialDelayMs: Long!
+  maxDelayMs: Long!
+  jitter: Boolean!
+  when: [NodeErrorMatcherInput!]!
 }
 
 input PermissionsInput {
@@ -366,6 +391,8 @@ input RunNodeGqlInput {
   finishedAt: String
   agentRunId: Long
   progress: String
+  attempt: Int
+  maxAttempts: Int
   usage: String
 }
 
@@ -1165,6 +1192,11 @@ type AppBuild {
   updatedAt: String!
 }
 
+type AppChartConsumer {
+  publicId: String!
+  name: String!
+}
+
 type AppData {
   app: App!
   draft: AppVersion!
@@ -1271,6 +1303,8 @@ type AppQueries {
   listAppBuilds(publicId: String!): [AppBuild!]
   "The app draft's version-scoped chart declarations, each as zio-json (same parameter encoding as Dashboards)"
   listAppCharts(publicId: String!): [String!]
+  "Live public app releases using this saved chart. Same organization; requires canManageDashboards. Draft and deleted references are excluded."
+  publicChartConsumers(publicId: String!): [AppChartConsumer!]
 }
 
 type AppReleaseEndpoint {
@@ -2728,6 +2762,21 @@ type NodeConnection {
   targetHandle: String
 }
 
+type NodeContinueOnError {
+  when: [NodeErrorMatcher!]!
+}
+
+type NodeErrorMatcher {
+  field: String!
+  pattern: String!
+  kind: String!
+}
+
+type NodeErrorPolicy {
+  retry: NodeRetryPolicy
+  continueOnError: NodeContinueOnError
+}
+
 type NodeGql {
   nodeId: Long!
   workflowId: Long!
@@ -2742,6 +2791,16 @@ type NodeProperties {
   width: Float
   height: Float
   description: String!
+  errorPolicy: NodeErrorPolicy
+}
+
+type NodeRetryPolicy {
+  maxAttempts: Int!
+  backoff: String!
+  initialDelayMs: Long!
+  maxDelayMs: Long!
+  jitter: Boolean!
+  when: [NodeErrorMatcher!]!
 }
 
 type Notification {
@@ -3202,7 +3261,7 @@ type ProcessMutations {
   "Create a new workflow in a process, optionally duplicating an existing workflow"
   createWorkflow(processId: Long!, name: String!, description: String, duplicateWorkflowId: Long): WorkflowDataGql
   "Save changes to a workflow's nodes and edges"
-  saveWorkflow(workflowData: WorkflowDataGqlInput!): WorkflowDataGql
+  saveWorkflow(workflowData: WorkflowDataGqlInput!, errorPolicyAware: Boolean): WorkflowDataGql
   "Archive a process and all its workflows"
   archiveProcess(processId: Long!): Boolean
   "Archive a specific workflow"
@@ -3529,6 +3588,8 @@ type RunNodeGql {
   finishedAt: String
   agentRunId: Long
   progress: String
+  attempt: Int
+  maxAttempts: Int
   usage: String
 }
 
