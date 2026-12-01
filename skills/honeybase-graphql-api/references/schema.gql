@@ -193,6 +193,13 @@ input BillingUsageFiltersInput {
   search: String
 }
 
+input BrowserLoginPropertyValueInput {
+  "The secret property's name"
+  name: String!
+  "The value. The unchanged marker __HONEYBASE_SECRET_UNCHANGED__ keeps the stored value; an empty string removes it. Never returned"
+  value: String!
+}
+
 input ChatFileRefInput {
   "The file's id (the library row's ref id)."
   id: String!
@@ -1516,6 +1523,14 @@ type BillingPlanOffer {
   limits: PlanLimits
 }
 
+type BillingPollingUsage {
+  checks: Long!
+  freeChecks: Long!
+  fastChecks: Long!
+  foundChecks: Long!
+  runsCharged: Long!
+}
+
 type BillingQueries {
   "This organization's plan: kind, status, effective limits and price. Any member may read it; `seatsUsed`, the period and the source are null unless the caller is an Owner or Admin, and `priceCents` is null and `planOffers`, `runPacks` and `creditPacks` are empty unless the caller has canManageBilling."
   organizationPlan: OrganizationPlan
@@ -1591,6 +1606,7 @@ type BillingUsageReport {
   days: [BillingUsageDay!]!
   truncated: Boolean!
   approximate: Boolean!
+  polling: BillingPollingUsage
 }
 
 type BillingUsageRow {
@@ -1601,6 +1617,7 @@ type BillingUsageRow {
   agentId: Long
   amount: Float!
   units: [BillingUsageUnits!]!
+  polling: BillingPollingUsage
 }
 
 type BillingUsageUnits {
@@ -1670,6 +1687,8 @@ type BrowserLoginCredentialsInfo {
   suspendedReason: String
   lastAttemptAt: String
   lastAttemptOutcome: BrowserLoginAttemptOutcome
+  secretPropertiesSet: [String!]!
+  boundToCurrentSettings: Boolean!
 }
 
 type BrowserLoginInfo {
@@ -2301,7 +2320,7 @@ type IntegrationMutations {
   "Type text into the field that has focus in one tab of a login session, as one input (for a pasted password, or a keyboard layout the live view gets wrong). Only into an https page. For the person who started it only; the text is never stored or logged"
   typeIntoBrowserLogin(loginId: String!, "The tab, as browserLoginView lists it" tabId: String!, "What to type into the field that has focus in that tab (at most 1000 characters). Never stored or logged" text: String!): Boolean
   "Store, change or clear a saved login's portal credentials (username, password, authenticator key), which Honeybase types into the site when the login is signed out. Write-only: the answer says only whether each is set. A person in the app only (requires canManageIntegrations; not available to API keys)"
-  setBrowserLoginCredentials(integrationId: Long!, "The portal username. The unchanged marker __HONEYBASE_SECRET_UNCHANGED__ keeps the stored value; an empty string removes it" username: String!, "The portal password. The unchanged marker keeps the stored value; an empty string removes it" password: String!, "The authenticator (TOTP) setup key, as Base32 or an otpauth://totp/ link. The unchanged marker keeps the stored value; an empty string removes it" totpKey: String!, "The person confirms they understand that Honeybase will store the credentials and type them into the site, and that a stored authenticator key turns the second factor into a second password. Required whenever anything is stored" consent: Boolean!): BrowserLoginInfo
+  setBrowserLoginCredentials(integrationId: Long!, "The portal username. The unchanged marker __HONEYBASE_SECRET_UNCHANGED__ keeps the stored value; an empty string removes it" username: String!, "The portal password. The unchanged marker keeps the stored value; an empty string removes it" password: String!, "The authenticator (TOTP) setup key, as Base32 or an otpauth://totp/ link. The unchanged marker keeps the stored value; an empty string removes it" totpKey: String!, "The person confirms they understand that Honeybase will store the credentials and type them into the site, and that a stored authenticator key turns the second factor into a second password. Required whenever anything is stored" consent: Boolean!, "Values for the saved login's secret properties, by property name, with the same rule as the password: the unchanged marker keeps the stored value, an empty string removes it. Omitted: every stored property value is kept" properties: [BrowserLoginPropertyValueInput!], "The saved login's settings (its config JSON) as the person saw them when they agreed. Refused when the login page, sites or a property's name, login field or secret flag differ from the settings saved now, so consent never covers settings the person did not see. Omitted: the settings saved now" confirmedSettings: String): BrowserLoginInfo
 }
 
 type IntegrationQueries {
@@ -3348,6 +3367,8 @@ type ProcessMutations {
 }
 
 type ProcessQueries {
+  "Whether this server enables forward joins. Null means unavailable; clients should hide join hints until true."
+  forwardJoinsEnabled: Boolean
   "Last 50 endpoint calls or webhook rejections, retained seven days. Organization-scoped metadata; no request bodies. Optional webhookNodeName selects a webhook trigger."
   recentCalls(processId: Long!, webhookNodeName: String): [RecentCall!]
   "Find a scheduled run by public UUID or resulting runWorkflowId (exactly one). Requires canBuildWorkflows in its organization."
@@ -3366,6 +3387,8 @@ type ProcessQueries {
   listProcessRuns(processId: Long!, phase: String, from: String, to: String, limit: Int, offset: Int, includeTestRuns: Boolean): [RunSummary!]
   "Get the full node-by-node detail of a single run"
   getProcessRun(runWorkflowId: Long!, processId: Long, "Return a light version: every node's timing, status and (capped) error, without inputs, results or logs. Fetch a node's full payload with nodeNames." slim: Boolean, "Return only these nodes (full payloads). Combine with a slim call to load node detail on demand." nodeNames: [String!]): RunWorkflowDataGql
+  "Read a bounded best-effort activity timeline with the same organization and initiator restrictions as getProcessRun. Null when disabled or unavailable; does not determine run state. Defaults to the latest 100 events, maximum 200. beforeSeq and afterSeq are exclusive."
+  getProcessRunTimeline(runWorkflowId: Long!, processId: Long, beforeSeq: Long, afterSeq: Long, limit: Int): RunTimelinePage
   "Aggregated stats for a process (task counts + recent run metrics) backing the process card tiles"
   getProcessStats(processId: Long!): ProcessStats
   "Run queue tiles: live queued/running + historical completed/failed counts and the configured queue size"
@@ -3651,6 +3674,32 @@ type RunSummary {
   skipReason: String
   retryOfRunWorkflowId: Long
   testInputs: String
+}
+
+type RunTimelineEvent {
+  seq: Long!
+  kind: String!
+  nodeName: String
+  iteration: String!
+  iterationIndex: String
+  attempt: Int!
+  maxAttempts: Int
+  at: String!
+  startedAt: String
+  finishedAt: String
+  errorIgnored: Boolean!
+  errorPreview: String
+  skipReason: String
+  phase: String
+  truncated: Boolean!
+}
+
+type RunTimelinePage {
+  events: [RunTimelineEvent!]!
+  highWater: Long!
+  firstSeq: Long!
+  incomplete: Boolean!
+  terminalRecorded: Boolean!
 }
 
 type RunWorkflow {
