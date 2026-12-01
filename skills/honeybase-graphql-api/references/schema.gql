@@ -95,9 +95,29 @@ enum ConversationObjectKind {
   Task
 }
 
+enum EnvironmentBuildStatus {
+  Building
+  Evicted
+  Failed
+  Queued
+  Ready
+}
+
 enum EnvironmentLanguage {
   Bash
   Python
+}
+
+enum EnvironmentSize {
+  Large
+  Medium
+  Small
+}
+
+enum EnvironmentStatus {
+  Building
+  Failed
+  Ready
 }
 
 enum NetworkLevel {
@@ -222,6 +242,17 @@ input EmbeddedPageInput {
   grants: TaskPageGrantsInput
   app: TaskPageAppInput
   pageId: String
+}
+
+input EnvironmentSpecInput {
+  "Python packages: a name with an optional version, like pandas or pandas==2.2.*. No URLs or pip options"
+  pythonPackages: [String!]
+  "Debian packages, like jq or libpq-dev"
+  systemPackages: [String!]
+  "Shell commands run as root at build time, in order, at most 20. Every member can read them and no secret is available: never put one here"
+  setupCommands: [String!]
+  "Small (default: 2 vCPU, 1 GiB), Medium or Large"
+  size: EnvironmentSize
 }
 
 input FormSubmissionInput {
@@ -362,6 +393,7 @@ input PermissionsInput {
   canManageBilling: Boolean
   canManageMemory: Boolean
   canManageSkills: Boolean
+  canManageEnvironments: Boolean
 }
 
 input ProcessSettingsInput {
@@ -1717,6 +1749,7 @@ type BuiltinSandboxOptions {
   packageRegistries: Boolean!
   timeoutSeconds: Int
   secrets: [CodeSecretAttachment!]!
+  environment: String
 }
 
 "A built-in agent tool: implemented server-side, no backing workflow. `enabled = false` means the server lacks the capability (web_search without an Exa API key)."
@@ -2105,9 +2138,56 @@ type EntityActivityPage {
   entity: ActivityEntity
 }
 
+type Environment {
+  publicId: String!
+  name: String!
+  description: String!
+  spec: EnvironmentSpec!
+  pinned: Boolean!
+  status: EnvironmentStatus!
+  serving: Boolean!
+  current: EnvironmentBuild
+  pending: EnvironmentBuild
+  createdBy: Long!
+  updatedBy: Long
+  createdAt: String!
+  updatedAt: String!
+}
+
+type EnvironmentBuild {
+  status: EnvironmentBuildStatus!
+  spec: EnvironmentSpec!
+  reason: String
+  log: String!
+  startedAt: String
+  finishedAt: String
+}
+
+type EnvironmentMutations {
+  "Create an environment; it builds on E2B in about a minute. Requires canManageEnvironments."
+  createEnvironment("Unique in the organization, at most 80 characters" name: String!, description: String, spec: EnvironmentSpecInput!): Environment
+  "Change an environment. A new spec builds; runs keep the previous version until it is ready, and a failed build leaves it serving. Requires canManageEnvironments."
+  updateEnvironment(publicId: String!, name: String, description: String, "The whole new spec. A changed spec builds; the previous version keeps serving until the build is ready" spec: EnvironmentSpecInput): Environment
+  "Build the latest spec again, after a failed build. Requires canManageEnvironments."
+  rebuildEnvironment(publicId: String!): Environment
+  "Delete an environment. Nodes and agents that use it fail, naming it, until they pick another. Requires canManageEnvironments."
+  deleteEnvironment(publicId: String!): Boolean
+}
+
 type EnvironmentQueries {
   "Whether Run In Environment (Python in an E2B sandbox) is available on this deployment. False when the server has no E2B key: the node cannot run and is not offered."
   enabled: Boolean
+  "The organization's code environments (slice 2b), by name: the Python setups code runs start from"
+  environments: [Environment!]
+  "One code environment, with its build logs"
+  environment(publicId: String!): Environment
+}
+
+type EnvironmentSpec {
+  pythonPackages: [String!]!
+  systemPackages: [String!]!
+  setupCommands: [String!]!
+  size: EnvironmentSize!
 }
 
 type FileBatchResultGql {
@@ -2754,6 +2834,8 @@ type Mutations {
   memory: MemoryMutations!
   "Skill mutations"
   skills: SkillMutations!
+  "Code environment mutations: the Python setups that code runs start from"
+  environment: EnvironmentMutations!
   "File library mutations: keep, move, rename, delete"
   files: FileMutations!
 }
@@ -3043,6 +3125,8 @@ type OrganizationCodeDefaults {
   secrets: [CodeSecretAttachment!]!
   "Whether the caller may change it (Owner or Admin role)"
   canEdit: Boolean!
+  "The code environment Barry's and MCP's runs start from (its public id); null = the Honeybase base"
+  environment: String
 }
 
 type OrganizationInvitation {
@@ -3068,7 +3152,7 @@ type OrganizationMutations {
   "Set the organization's web defaults (all three entries; null = the Honeybase default). Requires Owner or Admin role. Each entry is checked: a provider the tool supports, and a connection of this organization, of the provider's type, enabled and with a key. Existing agents keep their saved tool settings."
   setWebDefaults(search: WebToolDefaultInput, fetch: WebToolDefaultInput, interact: WebToolDefaultInput, "Deep research for Barry and MCP. Omitted or null: keep what is stored. An empty providers list clears it (every enabled research connection is used)." webResearch: ResearchOptionsInput): OrganizationWebDefaults
   "Set the organization's run_code setting. Requires Owner or Admin role. Domains are checked like a Run In Environment node's (a host or *.host, at least one at Domains). Existing agents keep their own run_code setting."
-  setCodeDefaults(network: NetworkLevel!, allowedDomains: [String!]!, packageRegistries: Boolean!, "Secrets and integrations a code run may read. Omitted keeps the stored list; an empty list removes them all. Adding one needs canListSecrets or canManageSecrets (org secrets) or canManageIntegrations (integrations)" secrets: [CodeSecretAttachmentInput!]): OrganizationCodeDefaults
+  setCodeDefaults(network: NetworkLevel!, allowedDomains: [String!]!, packageRegistries: Boolean!, "Secrets and integrations a code run may read. Omitted keeps the stored list; an empty list removes them all. Adding one needs canListSecrets or canManageSecrets (org secrets) or canManageIntegrations (integrations)" secrets: [CodeSecretAttachmentInput!], "The code environment Barry's and MCP's runs start from, by public id. Omitted keeps the stored one; an empty string returns to the Honeybase base" environment: String): OrganizationCodeDefaults
   "Set the Honeydrops AI hosting policy. Requires Owner or Admin role; API keys cannot write it. Applies to later inference calls, including existing agents and workflows."
   setAiHostingPolicy(policy: AiHostingPolicy!): OrganizationAiHosting
 }
@@ -3213,6 +3297,7 @@ type Permissions {
   canManageBilling: Boolean
   canManageMemory: Boolean
   canManageSkills: Boolean
+  canManageEnvironments: Boolean
 }
 
 type PlanLimits {
