@@ -120,6 +120,13 @@ enum EnvironmentStatus {
   Ready
 }
 
+enum HoneydropsEstimateBasis {
+  FirstRun
+  History
+  Metered
+  OwnKeys
+}
+
 enum NetworkLevel {
   All
   Domains
@@ -623,6 +630,7 @@ type ActionAuthorizationPreview {
   failureReason: String
   autoApproved: Boolean!
   isRunning: Boolean!
+  honeydropsEstimate: HoneydropsEstimate
 }
 
 type ActivityActor {
@@ -801,6 +809,7 @@ type AgentRequestPayload {
   browser: BrowserApprovalDetails
   code: CodeRunRequest
   handoff: BrowserHandoffDetails
+  honeydropsEstimate: HoneydropsEstimate
 }
 
 type AgentRun {
@@ -2355,6 +2364,27 @@ type FormUploadTicket {
   fields: [FormUploadField!]!
 }
 
+type HoneydropsEstimate {
+  low: Float!
+  high: Float!
+  basis: HoneydropsEstimateBasis!
+  historyRuns: Int
+  lines: [HoneydropsEstimateLine!]!
+  remaining: Long
+  remainingAfter: Long
+  mayNotFit: Boolean!
+}
+
+type HoneydropsEstimateLine {
+  source: String!
+  low: Float!
+  high: Float!
+  basis: HoneydropsEstimateBasis!
+  units: Float
+  unitKind: String
+  ownKeysProvider: String
+}
+
 type Integration {
   integrationId: Long!
   publicId: String!
@@ -3718,6 +3748,7 @@ type RunAuthorizationPreview {
   scheduledRunPublicId: String
   replacesRunAt: String
   replacesCreatedBy: String
+  honeydropsEstimate: HoneydropsEstimate
 }
 
 type RunNodeGql {
