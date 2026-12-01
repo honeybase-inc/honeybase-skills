@@ -119,7 +119,7 @@ GraphQL errors arrive as HTTP 200 with the failed field `null` plus:
   "extensions":{"errorType":"PERMISSION_DENIED","errorMessage":"Permission required: canManageTasks"}}]}
 ```
 
-`errorType` ∈ `AUTHENTICATION_ERROR` (no/insufficient auth) · `PERMISSION_DENIED` (key lacks the flag — don't retry) · `CONDITION_ERROR` (bad input/state — fix the input) · `EFFECT_ERROR` (server-side failure) · `VALIDATION_ERROR`/`PARSING_ERROR` (your query text is wrong — re-check against the schema). Read `errorMessage`: it is written to be user-facing.
+`errorType` ∈ `AUTHENTICATION_ERROR` (no/insufficient auth) · `PERMISSION_DENIED` (key lacks the flag — don't retry) · `CONDITION_ERROR` (bad input/state — fix the input) · `EFFECT_ERROR` (server-side failure) · `RELEASE_NOT_APPLIED` (a release, pause or workflow delete did not commit; nothing changed — retry) · `VALIDATION_ERROR`/`PARSING_ERROR` (your query text is wrong — re-check against the schema). Read `errorMessage`: it is written to be user-facing.
 
 ## Worked examples
 
