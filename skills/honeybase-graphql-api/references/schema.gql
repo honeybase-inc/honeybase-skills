@@ -142,6 +142,7 @@ enum NotificationKind {
   BrowserLoginSignedOut
   Error
   Info
+  IntegrationAuthLost
   McpToolDrift
   OrganizationInvitation
   RunCompleted
