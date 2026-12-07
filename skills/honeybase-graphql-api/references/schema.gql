@@ -1318,7 +1318,7 @@ type AppMutations {
   upgradeAppRelease(publicId: String!, "Optional: also set where the release runs (standalone, embed or both)" embedMode: String): AppUpgradeResult
   "Queue a build of the app's draft and return its row immediately. Watch it with subscriptions.apps.watchAppBuild"
   startAppBuild(publicId: String!): AppBuild
-  "Mint a single-use, short-lived ticket that signs the caller in to one of their app's origins. The app never sees the Honeybase session"
+  "Mint a single-use, short-lived ticket that signs the caller in to an app origin of any organization they are an active member of (not only the current one). Requires a signed-in user: API keys are refused. The app never sees the Honeybase session"
   mintAppTicket("Which of the app's two origins (draft or release) to sign in to" appHostId: String!): String
   "Replace the agents this app may invoke. Requires canManageReleases, not just build access: every user of the app can then spend the organization's AI budget through them"
   setAppAgents(publicId: String!, "The COMPLETE list of agents this app may invoke. Anything omitted is undeclared" agentPublicIds: [String!]!): [AppAgent!]
@@ -1816,6 +1816,8 @@ type CodeRunRequest {
   timeoutSeconds: Int!
   secretEnvNames: [String!]!
   missingSecrets: [String!]!
+  workspaceFolder: String
+  workspaceNew: Boolean!
 }
 
 type CodeSecretAttachment {
@@ -2235,6 +2237,8 @@ type FileMutations {
   addFile("A committed upload of yours (requestWorkflowFileUploadUrl, then commitWorkflowFileUpload)" publicId: String!, "A Files folder; absent leaves it Unfiled" folderId: Long): LibraryFile
   "A single-use link (60 s) that shows an HTML page from Files on the page host, sandboxed and closed to the network. Only for a page you may see."
   pageTicket(publicId: String!): String
+  "Pick the Files folder an agent's run_code works in, or go back to the one it makes itself. Manage agents."
+  setAgentWorkspace(agentPublicId: String!, "A Files folder; absent goes back to the folder the agent makes itself" folderId: Long): WorkspaceFolderGql
 }
 
 type FilePageGql {
@@ -2253,6 +2257,8 @@ type FileQueries {
   history(publicId: String!): [FileHistoryEntry!]
   "A file's versions you may see, newest first; the file alone when it has none. Only for a file you may see."
   versions(publicId: String!): [LibraryFile!]
+  "The Files folder a Barry conversation of yours, or an agent, works in (run_code's workspace); absent until the first workspace run. Any member for an agent."
+  workspace("A Barry conversation of yours" chatId: Long, "An agent" agentPublicId: String): WorkspaceFolderGql
 }
 
 type Folder {
@@ -2604,6 +2610,9 @@ type McpConnectionDetail {
   sync: McpConnectionSyncState!
   tools: [McpConnectionTool!]!
   needsAuthorization: Boolean!
+  oauthConnectedByName: String
+  oauthConnectedAccount: String
+  oauthConsentRecorded: Boolean
 }
 
 type McpConnectionMutations {
@@ -2638,6 +2647,10 @@ type McpConnectionSummary {
   syncStatus: String!
   tools: [McpToolListing!]!
   needsAuthorization: Boolean!
+  oauthConnectedByName: String
+  oauthConnectedAccount: String
+  oauthConnectedAt: String
+  oauthConsentRecorded: Boolean
 }
 
 type McpConnectionSyncState {
@@ -4633,6 +4646,13 @@ type WorkflowTask {
   agentState: String
   agentSessionId: Long
   agentKickoffAt: ZonedDateTime
+}
+
+type WorkspaceFolderGql {
+  folderId: Long!
+  name: String!
+  "A builder picked it on the agent's page (agents only)"
+  chosen: Boolean!
 }
 
 schema {
