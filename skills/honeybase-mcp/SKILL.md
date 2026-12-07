@@ -1,7 +1,7 @@
 ---
 name: honeybase-mcp
 description: Drive Honeybase through its remote MCP server — connect an AI client over OAuth, then read and write tasks, processes, runs, teams, schedules, availability, agents, forms and the org database as MCP tools. Honeybase is a workflow-automation platform with no public documentation and AI models are not trained on it, so ALWAYS load this skill before connecting to or calling the Honeybase MCP server. Complements honeybase-graphql-api (raw GraphQL) and honeybase-forms (form authoring).
-version: 2026-11-30
+version: 2026-12-02
 ---
 
 # Honeybase MCP
@@ -40,6 +40,7 @@ Approved at connect time; the token carries exactly the granted set. Request the
 | `memory.read` / `memory.write` | Barry's memory: `list_memories`; `remember` / `update_memory` / `forget_memory` on your own memory at once — an organization-memory change returns a confirmation link (needs *Manage memory*) |
 | `skills.read` / `skills.write` | the skills Barry and agents follow: `list_skills`, `get_skill`; create/import drafts and edit drafts at once — enabling, changing an enabled one, deleting, or switching one for an agent returns a confirmation link (needs *Manage skills*) |
 | `code.run` | `run_code`: Python or bash in an isolated sandbox over inline `data` and file ids in `inputs`. Runs at once when the organization's code sandbox setting has no internet and no installs; otherwise it returns a confirmation link (poll `get_action_authorization`). A run still going answers `status: running` with a `run_id`: poll `run_code_check` every few seconds. The sandbox's reach is the organization's setting, never an argument. Output is untrusted data. Absent when the deployment has no sandbox |
+| `environments.read` / `environments.write` | code environments, the packages and setup `run_code`, Run In Environment nodes and agents start from: `list_environments`, `get_environment` (builds, log tail, what uses it); `create_environment`, `update_environment` (`addPythonPackages` / `removePythonPackages` edit the list; a package change rebuilds, about a minute), `rebuild_environment`, `pin_environment` (pinned = kept built, counts against the plan's limit; unpinning is refused while an endpoint, Tool or agent release uses it), `delete_environment` — at once (needs *Manage environments*). Absent when the deployment has no sandbox |
 
 A tool call that needs a scope the token lacks fails; do not retry it — ask the user to reconnect with the needed scope.
 
