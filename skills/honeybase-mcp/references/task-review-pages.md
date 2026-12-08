@@ -149,6 +149,77 @@ the task updates live.
 To show data in the same page (a draft, an order), add a second, read-only
 endpoint and grant it with a `pin` naming the record.
 
+## Confirm an order and tell the customer
+
+The Order card: a task whose page shows an order and one button, Confirm
+order, that completes the task and messages the customer on WhatsApp. It needs
+the organization's WhatsApp Business connection.
+
+1. **The endpoint.** Four nodes connected in order, then `release_workflow`.
+   `integrationId` is the WhatsApp connection's id (`list_integrations`):
+   ```json
+   {"Trigger": {"WebhookTriggerData": {}},
+    "ConfirmOrder": {"UpdateTaskData": {
+      "taskId": "{{ Trigger.result.caller.task.taskId }}",
+      "formAnswers": "{\"decision\": \"approved\", \"notes\": {{ Trigger.result.body.notes ?? '' }}}"
+    }},
+    "TellCustomer": {"WhatsappData": {
+      "integrationId": 123,
+      "to": "{{ Trigger.result.body.phone }}",
+      "text": "Your order {{ Trigger.result.body.order }} is confirmed. Thank you!"
+    }},
+    "Answer": {"ResponseData": {"body": "{\"ok\": true}"}}}
+   ```
+   - The task's form is the built-in approval form; confirming submits
+     `decision: "approved"`, as the review page above does.
+   - The task is updated before the message is sent. A second click fails at
+     the update ("This form has already been submitted") and sends nothing.
+   - A text message (the default `messageType`, `Session`) reaches the
+     customer only within 24 hours of their last message. Later, send an
+     approved template (`messageType: "Template"`, `templateName`).
+2. **The grant pins the customer and the order**, so the page cannot message
+   anyone else. Set it on the Create Task node that makes the card, where `pin`
+   may use `{{ }}`:
+   ```json
+   {"endpoints": [{"endpointId": "CONFIRM_ORDER_ID", "pin": "{\"phone\": \"{{ Order.result.phone }}\", \"order\": \"{{ Order.result.number }}\"}"}]}
+   ```
+   `CONFIRM_ORDER_ID` is the endpoint's public id. The pin overwrites the
+   page's `phone` and `order`, whatever the page sends.
+3. **The page** shows the order (interpolate with `{{ htmlEscape(…) }}`) and
+   calls the endpoint. When WhatsApp fails (for example outside the 24-hour
+   window) the task is already confirmed and the call answers 502: the page
+   says "Order confirmed. The customer was not messaged." and keeps the button
+   off, because a retry would fail against the done task.
+   ```html
+   <h2>Order {{ htmlEscape(Order.result.number) }}</h2>
+   <button id="confirm">Confirm order</button> <p id="state"></p>
+   <script>
+     const CONFIRM = "<Confirm order endpoint public id>";
+     let task = {}, busy = false, sendFailed = false, error = "";
+     // One render from the task's state and this page's own: the endpoint
+     // completes the task BEFORE it sends, so a failed call can still mean done.
+     function render() {
+       const done = task.formSubmitted || task.completed;
+       confirm.disabled = busy || done;
+       state.textContent = done
+         ? (sendFailed ? "Order confirmed. The customer was not messaged." : "Order confirmed.")
+         : error;
+     }
+     honeybase.task.onChange(t => { task = t; render(); });
+     confirm.onclick = async () => {
+       busy = true; sendFailed = false; error = ""; render();
+       try {
+         const r = await honeybase.endpoints.call(CONFIRM, {});
+         if (!r.ok) throw new Error(r.body || "Failed");
+       } catch (e) {
+         sendFailed = true;
+         error = "Could not confirm the order: " + e.message;
+       }
+       busy = false; render();
+     };
+   </script>
+   ```
+
 ## Show an app on a task
 
 A page can also be one of the organization's released **apps**, opened with

@@ -7,6 +7,11 @@ scalar Long
 "A date-time with a time-zone in the ISO-8601 calendar system using the format 1970-01-01T00:00:00Z[UTC]"
 scalar ZonedDateTime
 
+enum AgentModeChoice {
+  Advanced
+  Agent
+}
+
 enum AiHostingPolicy {
   AnyHost
   NoTraining
@@ -23,11 +28,27 @@ enum AppCategory {
   Scheduling
 }
 
+enum AppLauncherState {
+  Draft
+  Live
+  Paused
+}
+
 enum BarryWaitingKind {
   Approval
   Input
   Overflow
   Question
+}
+
+enum BeeColor {
+  Honey
+  Lavender
+  Ocean
+  Plum
+  Rose
+  Sky
+  Slate
 }
 
 enum BrowserLoginAttemptOutcome {
@@ -164,6 +185,11 @@ enum NotificationKind {
   RunFailed
   TaskAssigned
   Warning
+}
+
+enum OperatorHome {
+  Classic
+  MyWork
 }
 
 enum ReasoningEffort {
@@ -1166,6 +1192,10 @@ type AiChatQueries {
   barryComposerDefault: BarryComposerDefault
   "The signed-in member's Barry conversations that wait on them in this organization (a card asking for an approval, a setup input or answers, or a turn stopped by an overflowing context), oldest wait first. Conversations are counted, not cards: at most one entry each. Answering, Stop, the overflow's recovery and deleting the conversation end a wait; reading its notification does not."
   barryAttention: [BarryWaiting!]
+  "What waits on the signed-in member, per playbook: for each Standard process, the waiting Barry conversations tied to it (a conversation is tied when, among the objects it touched, there is exactly one Standard process), versionsToReview (1 when the process has a release and a draft Barry edited for you after it, unless an approval card already waits for it), and the open cases a person holds (casesForYou, casesWithOthers, firstHolder: the first name of whoever else holds the case due soonest). Only processes with something waiting are listed. barry holds the waiting conversations tied to no playbook or to several. Empty while agent mode is not available to the organization (agentModeAccess.agentModeAvailable is false). Not for API keys."
+  playbookAsks: PlaybookAsks
+  "The signed-in member's Barry conversations that belong to a bee: those whose touched objects hold exactly one Standard process, with that process. A conversation that touched none or several is Barry's and is not listed. Empty while agent mode is not available to the organization (agentModeAccess.agentModeAvailable is false). Requires canBuildWorkflows. Not for API keys."
+  beeConversations: [BeeConversation!]
   "Every object one of your Barry conversations still lists as touched (at most 50; the least recently touched are dropped first, ties by kind then public id), newest touch first. What the home pane's tabs are built from."
   barryConversationObjects(chatId: Long!): [ConversationObject!]
 }
@@ -1413,6 +1443,14 @@ type AppHost {
   hostId: String!
 }
 
+type AppLauncherEntry {
+  publicId: String!
+  name: String!
+  description: String!
+  state: AppLauncherState!
+  releaseHostId: String
+}
+
 type AppMutations {
   "Create an app: two origins (draft and release), a draft version, and the starter scaffold"
   createApp(name: String!, description: String!): AppData
@@ -1492,6 +1530,8 @@ type AppQueries {
   appDocuments(publicId: String!, collection: String!, "Equality filters on indexed fields, as a JSON object; an array value means any of" where: String, "createdAt, -createdAt (default), updatedAt or -updatedAt" order: String, first: Int, after: String): AppDocumentPage
   "One document by id or key. Requires canQueryOrgDatabase (or canManageOrgDatabase)"
   appDocument(publicId: String!, collection: String!, id: String, key: String): AppDocument
+  "The Apps launcher (agent mode): the organization's apps that run on their own address (mode Standalone or Both), with the release host. A member gets Live apps (released, not paused), which any member may open; a member who can build also gets Draft and Paused apps. Empty while agent mode is not available to the organization."
+  launcherApps: [AppLauncherEntry!]
 }
 
 type AppReleaseEndpoint {
@@ -1662,6 +1702,12 @@ type BarryWaiting {
   eventSeq: Long!
   chatName: String!
   raisedAt: String!
+}
+
+type BeeConversation {
+  chatId: Long!
+  processId: Long!
+  processPublicId: String!
 }
 
 type BillingActivity {
@@ -3186,6 +3232,14 @@ type OAuthRedirect {
   redirectTo: String!
 }
 
+"A member's place in one organization's onboarding."
+type OnboardingState {
+  "The last step reached: lowercase letters and underscores, set by the app"
+  step: String!
+  "When the step was last written, ISO-8601"
+  updatedAt: String!
+}
+
 type OrgApiKey {
   orgApiKeyId: Long!
   name: String!
@@ -3323,6 +3377,20 @@ type Organization {
   timezone: String!
 }
 
+"Agent mode rollout state of the caller's organization. Every flag is false while the deployment switches are off."
+type OrganizationAgentModeAccess {
+  "This organization gets the new look"
+  newLook: Boolean!
+  "This organization's builders may use agent mode"
+  agentModeAvailable: Boolean!
+  "An Owner or Admin may move this organization's operators to My work"
+  operatorsMyWorkAllowed: Boolean!
+  "The stored setting. It takes effect only when operatorsMyWorkAllowed is true."
+  operatorHome: OperatorHome
+  "Whether the organization was stamped at signup to start in agent mode. It takes effect only when agentModeAvailable is true."
+  startsInAgentMode: Boolean!
+}
+
 "The organization's Honeydrops AI hosting policy and whether this deployment enables it."
 type OrganizationAiHosting {
   policy: AiHostingPolicy!
@@ -3371,6 +3439,12 @@ type OrganizationMutations {
   setCodeDefaults(network: NetworkLevel!, allowedDomains: [String!]!, packageRegistries: Boolean!, "Secrets and integrations a code run may read. Omitted keeps the stored list; an empty list removes them all. Adding one needs canListSecrets or canManageSecrets (org secrets) or canManageIntegrations (integrations)" secrets: [CodeSecretAttachmentInput!], "The code environment Barry's and MCP's runs start from, by public id. Omitted keeps the stored one; an empty string returns to the Honeybase base" environment: String): OrganizationCodeDefaults
   "Set the Honeydrops AI hosting policy. Requires Owner or Admin role; API keys cannot write it. Applies to later inference calls, including existing agents and workflows."
   setAiHostingPolicy(policy: AiHostingPolicy!): OrganizationAiHosting
+  "Set where this organization's operators work. Requires Owner or Admin role; API keys cannot write it. Refused unless agent mode is available to the organization and the operator shell is switched on for this deployment."
+  setOperatorHome(home: OperatorHome!): OrganizationAgentModeAccess
+  "Record the signed-in member's onboarding step in this organization (agent mode). Writes only the caller's own row. Refused for API keys, unless agent mode is available to the organization, and for a step that is not 1 to 40 lowercase letters and underscores."
+  updateOnboardingState(step: String!): OnboardingState
+  "Store the signed-in person's Agent / Advanced choice for this organization; returns the stored choice. Only their own choice. Refused for API keys, and unless they get the toggle: agent mode available to the organization, not an Operator, and allowed to build workflows."
+  setMyMode(mode: AgentModeChoice!, "Only store it when the person has no choice yet; an existing choice (another device's) is kept and returned." ifUnset: Boolean): AgentModeChoice
 }
 
 type OrganizationPlan {
@@ -3410,6 +3484,12 @@ type OrganizationQueries {
   codeDefaults: OrganizationCodeDefaults
   "Honeydrops AI hosting policy; BYOK connections are unaffected. Missing stored setting defaults to NoTraining."
   aiHosting: OrganizationAiHosting
+  "What the agent mode deployment switches allow for this organization, and where its operators and builders start. Computed on the server; readable by any authenticated caller of the organization."
+  agentModeAccess: OrganizationAgentModeAccess
+  "Where the signed-in member is in this organization's onboarding (agent mode), or null when they have not started it or agent mode is not available to the organization. Not for API keys."
+  onboardingState: OnboardingState
+  "The signed-in person's Agent / Advanced choice for this organization, or null when they have not chosen. API keys are refused."
+  myMode: AgentModeChoice
 }
 
 "Organization web defaults. A null entry means that tool's Honeybase default: Exa search, Firecrawl fetch, Browserbase interaction, all paid by Honeybase."
@@ -3526,6 +3606,21 @@ type PlanLimits {
   pinnedEnvironments: Int
 }
 
+type PlaybookAsks {
+  playbooks: [PlaybookWaits!]!
+  barry: [BarryWaiting!]!
+}
+
+type PlaybookWaits {
+  processId: Long!
+  processPublicId: String!
+  asks: [BarryWaiting!]!
+  versionsToReview: Int!
+  casesForYou: Int!
+  casesWithOthers: Int!
+  firstHolder: String
+}
+
 type PollCheck {
   nodeName: String!
   outcome: String!
@@ -3591,6 +3686,22 @@ type ProcessAvailabilitySummary {
   pendingMine: Long!
   covering: Long!
   lastEvent: AvailabilityEvent
+}
+
+"A playbook's bee: derived from its process (the name from the process name, the color from the process id) unless someone renamed it or picked a color."
+type ProcessBee {
+  "The process this bee runs"
+  processId: Long!
+  "The process's public id"
+  processPublicId: String!
+  "The process name"
+  playbookName: String!
+  "The name someone gave the bee. Null means the bee goes by its derived name, which the client builds from playbookName (in English: '<playbookName> bee')."
+  customName: String
+  "The picked color, else the one derived from the process id. Identity only, never a state."
+  color: BeeColor!
+  "Whether someone picked the color"
+  colorPicked: Boolean!
 }
 
 type ProcessData {
@@ -3679,6 +3790,8 @@ type ProcessQueries {
   scheduledRuns(processId: Long!, status: String, from: String, to: String, first: Int, after: String): ScheduledRunConnection
   "List all processes in the current organization"
   listProcesses: [ProcessData!]
+  "The bee of each playbook: one per process that listProcesses returns (kind Standard), in the same order. Empty while agent mode is not available to the organization (agentModeAccess.agentModeAvailable is false). Tool and Endpoint processes never have a bee. Reading never writes. Readable by any authenticated caller of the organization."
+  processBees: [ProcessBee!]
   "Processes the safety breaker paused (too many failed runs in a row, or a trigger loop) and that are still paused. Unpause with setProcessPaused."
   listBreakerPauses: [BreakerPause!]
   "Get a specific process by ID"
@@ -3699,6 +3812,8 @@ type ProcessQueries {
   getProcessStats(processId: Long!): ProcessStats
   "Run queue tiles: live queued/running + historical completed/failed counts and the configured queue size"
   getProcessRunCounts(processId: Long!): RunQueueStats
+  "The process's runs today (forward, not tests, every status), in its organization's time zone"
+  runsToday(processId: Long!): Long
   "Bounded workflow metadata for a process. released=true → published versions (newest first), released=false → drafts (recently edited first)"
   listWorkflows(processId: Long!, released: Boolean!, limit: Int!, offset: Int!): [Workflow!]
   "Preview an MCP run authorization request by its public id (the /run-authorization/<id> link). Requires a session: the requesting user sees the process, trigger, released version and the payload the assistant proposed; another member of the same organization sees only its status (isForCurrentUser=false); another organization sees not-found."
@@ -4324,6 +4439,18 @@ type TaskMutations {
   batchDeleteTasks(taskIds: [Long!]!): Int
 }
 
+type TaskOrigin {
+  steps: [TaskOriginStep!]!
+  phase: String
+  agentSummary: String
+}
+
+type TaskOriginStep {
+  name: String!
+  at: String
+  status: String!
+}
+
 type TaskPageApp {
   appId: String!
   path: String
@@ -4389,6 +4516,8 @@ type TaskQueries {
   taskPageSource(taskId: Long!, revisionId: String!, offset: Int, limit: Int): TaskPageSource
   "The agent session working this task, with its timeline and the runs behind it. Null when no agent has ever worked the task."
   taskAgentSession(taskId: Long!): AgentTaskSessionView
+  "What the bee did on a case, for the person whose My work queue holds the task: the last steps of the run that made it (names, times, status), the run's phase and the agent's last words. Null when nothing ran. Anyone else gets not-found."
+  taskOrigin(taskId: Long!): TaskOrigin
 }
 
 type TaskSeriesPoint {
