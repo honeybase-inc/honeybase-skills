@@ -185,6 +185,11 @@ enum RunDirection {
   Forward
 }
 
+enum TestWorkflowOrigin {
+  API
+  RUN_HISTORY
+}
+
 enum UsageKind {
   Agent
   BrowserLogin
@@ -3580,7 +3585,7 @@ type ProcessMutations {
   "Execute a single node in memory for testing without persisting results"
   runNodeInMemory(workflowData: WorkflowDataGqlInput!, nodeName: String!, previousRunNodes: [KVStringRunNodeGqlInput!], iterationLimit: Int, currentNodeOnly: Boolean, loopRunMode: String, loopSelectorName: String, loopSelectorIndex: Int, loopSelectorKey: String): RunWorkflowDataGql
   "Run part of a workflow as a recorded TEST run: a step, a step to the end, or a set of nodes, from a past run's data (fromRunId), from custom inputs, or from the trigger samples. It really executes (emails are sent, rows written); it is never counted in run metrics or the Runs meter, and appears in Run History as a test. Requires canBuildWorkflows; at most 120 test runs an hour per organization"
-  testWorkflow("What runs: BACKWARD (the nodes in nodeNames and everything they need), STEP (exactly one node; earlier steps are reused from the run or the custom inputs when given, else they run), FORWARD (exactly one node, then onward like a real run, stopping after `until`)" scope: String!, "The node(s) to run: BACKWARD's targets, or STEP's / FORWARD's one start node" nodeNames: [String!]!, "FORWARD only: steps after which the run does not continue. Omit to run to the end" until: [String!], "Reuse this run's results for every earlier step that has not changed since (its trigger always replays the real delivery, so a run that never started cannot be retried). The run is never modified; the test run links to it" fromRunId: Long, "The workflow version to run (a draft or a release). Omit with fromRunId to run the exact version that run used" workflowPublicId: String, "With fromRunId, for a step inside a loop: the loop around it whose element to replay" loopName: String, "With loopName: the element's index, from 0, one the run stored. Omitted = the last element" iterationIndex: Int, "Outputs to use for steps BEFORE the one(s) that run, instead of running them. Not with fromRunId. The run is labelled as using made-up inputs" customInputs: [TestCustomInput!], "Caps the iterations of any loop that runs" iterationLimit: Int): RunWorkflowDataGql
+  testWorkflow("What runs: BACKWARD (the nodes in nodeNames and everything they need), STEP (exactly one node; earlier steps are reused from the run or the custom inputs when given, else they run), FORWARD (exactly one node, then onward like a real run, stopping after `until`)" scope: String!, "The node(s) to run: BACKWARD's targets, or STEP's / FORWARD's one start node" nodeNames: [String!]!, "FORWARD only: steps after which the run does not continue. Omit to run to the end" until: [String!], "Reuse this run's results for every earlier step that has not changed since (its trigger always replays the real delivery, so a run that never started cannot be retried). The run is never modified; the test run links to it" fromRunId: Long, "The workflow version to run (a draft or a release). Omit with fromRunId to run the exact version that run used" workflowPublicId: String, "With fromRunId, for a step inside a loop: the loop around it whose element to replay" loopName: String, "With loopName: the element's index, from 0, one the run stored. Omitted = the last element" iterationIndex: Int, "Outputs to use for steps BEFORE the one(s) that run, instead of running them. Not with fromRunId. The run is labelled as using made-up inputs" customInputs: [TestCustomInput!], "Caps the iterations of any loop that runs" iterationLimit: Int, "Where the test was started, as recorded on the run: API (the default) or RUN_HISTORY (Run History's Try again)" origin: TestWorkflowOrigin): RunWorkflowDataGql
   "Validate JavaScript packages for availability and version"
   validateJsPackages(packages: [JsPackageInput!]!): [JsPackageValidationResult!]
   "Update the JavaScript packages on a process (shared across all its workflow versions). Allowed even when releases are immutable."
@@ -3650,6 +3655,10 @@ type ProcessQueries {
   listProcessRuns(processId: Long!, phase: String, from: String, to: String, limit: Int, offset: Int, includeTestRuns: Boolean): [RunSummary!]
   "Get the full node-by-node detail of a single run"
   getProcessRun(runWorkflowId: Long!, processId: Long, "Return a light version: every node's timing, status and (capped) error, without inputs, results or logs. Fetch a node's full payload with nodeNames." slim: Boolean, "Return only these nodes (full payloads). Combine with a slim call to load node detail on demand." nodeNames: [String!]): RunWorkflowDataGql
+  "What testWorkflow would run for the same arguments, without running it: which steps run, which reuse the run's results and which re-run because they changed. The same checks and refusals as testWorkflow (but no rate limit). Requires canBuildWorkflows"
+  planTestRun("What runs: BACKWARD (the nodes in nodeNames and everything they need), STEP (exactly one node; earlier steps are reused from the run or the custom inputs when given, else they run), FORWARD (exactly one node, then onward like a real run, stopping after `until`)" scope: String!, "The node(s) to run: BACKWARD's targets, or STEP's / FORWARD's one start node" nodeNames: [String!]!, "FORWARD only: steps after which the run does not continue. Omit to run to the end" until: [String!], "Reuse this run's results for every earlier step that has not changed since (its trigger always replays the real delivery, so a run that never started cannot be retried). The run is never modified; the test run links to it" fromRunId: Long, "The workflow version to run (a draft or a release). Omit with fromRunId to run the exact version that run used" workflowPublicId: String, "With fromRunId, for a step inside a loop: the loop around it whose element to replay" loopName: String, "With loopName: the element's index, from 0, one the run stored. Omitted = the last element" iterationIndex: Int, "Outputs to use for steps BEFORE the one(s) that run, instead of running them. Not with fromRunId. The run is labelled as using made-up inputs" customInputs: [TestCustomInput!], "Caps the iterations of any loop that runs" iterationLimit: Int, "Where the test was started, as recorded on the run: API (the default) or RUN_HISTORY (Run History's Try again)" origin: TestWorkflowOrigin): TestRunPlanGql
+  "The recorded test runs that retry a run (testWorkflow with fromRunId), newest first, and their total. Same access as getProcessRun"
+  runRetries(runWorkflowId: Long!, "At most this many, newest first. Default 5, maximum 50" limit: Int): RunRetriesGql
   "Read a bounded best-effort activity timeline with the same organization and initiator restrictions as getProcessRun. Null when disabled or unavailable; does not determine run state. Defaults to the latest 100 events, maximum 200. beforeSeq and afterSeq are exclusive."
   getProcessRunTimeline(runWorkflowId: Long!, processId: Long, beforeSeq: Long, afterSeq: Long, limit: Int): RunTimelinePage
   "Aggregated stats for a process (task counts + recent run metrics) backing the process card tiles"
@@ -3921,6 +3930,13 @@ type RunQueueStats {
   queueSize: Int!
 }
 
+type RunRetriesGql {
+  "The test runs that retry the run, newest first"
+  retries: [RunSummary!]!
+  "How many retries the run has in all"
+  total: Int!
+}
+
 type RunSummary {
   runWorkflowId: Long!
   workflowId: Long!
@@ -3975,6 +3991,8 @@ type RunWorkflow {
   webhookEventId: Long
   skipReason: String
   testOrigin: String
+  retryOfRunWorkflowId: Long
+  testInputs: String
 }
 
 type RunWorkflowDataGql {
@@ -4466,6 +4484,29 @@ type TeamQueries {
 type TestChatTurn {
   session: AgentSession!
   agentRunId: Long!
+}
+
+type TestRunPlanGql {
+  "The step the test starts from (its first target)"
+  nodeName: String!
+  "BACKWARD, STEP or FORWARD"
+  scope: String!
+  "The steps that run as the test's targets: BACKWARD's targets, or STEP's / FORWARD's start"
+  targets: [String!]!
+  "Earlier steps whose results are taken from the run (or the custom inputs) and not run again"
+  reused: [String!]!
+  "Earlier steps that run again because their settings or wiring changed since the run"
+  rerunChanged: [String!]!
+  "Earlier steps that run again because a step before them changed"
+  rerunDownstream: [String!]!
+  "The run whose results are reused (fromRunId)"
+  retryOfRunWorkflowId: Long
+  "The workflow version that runs"
+  workflowPublicId: String
+  "The version that runs is a release (not a draft)"
+  isRelease: Boolean!
+  "The confirmation card Honeybase's own UI shows for this test, as JSON. Its shape may gain fields"
+  card: String!
 }
 
 type TestSessionData {
