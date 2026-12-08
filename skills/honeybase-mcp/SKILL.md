@@ -33,6 +33,7 @@ Approved at connect time; the token carries exactly the granted set. Request the
 | `orgdb.write` | insert/update/delete rows in the org database |
 | `orgdb.ddl` | schema changes (DDL) on the org database — separate from `orgdb.write` on purpose |
 | `apps.read` / `apps.write` / `apps.release` | the app builder: read app source, edit and build it, release it |
+| `appdata.read` / `appdata.write` | app data: read the documents an app stores (what its users entered), and create, change or delete them with the organization's authority |
 | `integrations.read` | read THROUGH the organization's connected systems (`db_query`, `mailbox_search_emails`, `sheets_read_range`, `drive_read_file`, …) and call the Agent tools / external MCP tools released to assistants (`call_agent_tool`, `call_mcp_tool`) |
 | `integrations.write` | REQUEST a write to a connected system or a write-tier tool call; the write happens only when the user confirms it in Honeybase |
 | `dashboards.read` | Custom Dashboards reads: list and describe the sources a chart can query (`honeybase` = Honeybase's own reporting views, `orgdb`, `integration:<id>` SQL connections), look up column values, `run_query` (one read-only SELECT, at most 500 rows) and `preview_chart`; read charts and dashboards, and run a saved chart (`run_chart`). Not implied by `read` or `orgdb.read` |

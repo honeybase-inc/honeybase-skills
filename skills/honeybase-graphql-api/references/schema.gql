@@ -120,6 +120,14 @@ enum EnvironmentStatus {
   Ready
 }
 
+enum EnvironmentUsageKind {
+  AgentDraft
+  AgentRelease
+  CodeDefault
+  WorkflowDraft
+  WorkflowRelease
+}
+
 enum HoneydropsEstimateBasis {
   FirstRun
   History
@@ -156,6 +164,14 @@ enum NotificationKind {
   RunFailed
   TaskAssigned
   Warning
+}
+
+enum ReasoningEffort {
+  High
+  Low
+  Max
+  Medium
+  XHigh
 }
 
 enum ResearchPriceKind {
@@ -208,6 +224,25 @@ input AppChartOptionsFromInput {
 input AppChartParameterInput {
   name: String!
   optionsFrom: AppChartOptionsFromInput
+}
+
+input AppCollectionAccessInput {
+  get: String
+  list: String
+  create: String
+  update: String
+  delete: String
+}
+
+input AppCollectionGqlInput {
+  "Lowercase letters, digits and underscores; starts with a letter"
+  name: String!
+  "Optional JSON Schema (an object schema, as JSON text) every write is validated against"
+  schema: String
+  "Top-level fields lists may filter on (equality)"
+  indexed: [String!]
+  "Who may get, list, create, update, delete through the app: nobody, members (default), creator (own documents only) or public"
+  access: AppCollectionAccessInput
 }
 
 input BillingUsageFiltersInput {
@@ -725,7 +760,7 @@ type AgentMutations {
   "Update the agent's draft version (prompt, connection, model, settings)"
   updateAgentDraft(agentId: Long!, systemPrompt: String!, integrationId: Long, model: String!, "AgentSettings JSON (tool refs, brakes, structured output)" settings: String!): AgentData
   "Stamp the draft as the next release and clone a fresh draft. Also requires canManageReleases."
-  releaseAgent(agentId: Long!): AgentData
+  releaseAgent(agentId: Long!, "Confirms pinning the code environments this release starts runs from. Releasing an endpoint or Tool, or an agent, whose code runs start from an unpinned environment is refused (errorType ENVIRONMENT_NEEDS_PIN, naming them) unless this is true; the pin counts against the plan's pinned-environment limit." pinEnvironments: Boolean): AgentData
   "Pause/unpause an agent (paused agents refuse runs)"
   setAgentPaused(agentId: Long!, paused: Boolean!): Agent
   "Turn the draft's \"Upload to any site without asking\" waiver on or off for web_interact uploads. Turning it on is refused for API keys and AI copilots: only a signed-in person in the app can accept it, and the server records who and when. Applies at the next release, like every draft setting."
@@ -959,6 +994,7 @@ type AgentSettings {
   maxRunUsd: Float
   maxRunHoneydrops: Float
   temperature: Float
+  reasoningEffort: ReasoningEffort
   structuredOutputSchema: String
   taskModeCeiling: String!
   taskDefaults: AgentTaskBudget!
@@ -1169,6 +1205,7 @@ type AiModelInfo {
   creditsPerMillionInput: Float
   creditsPerMillionOutput: Float
   supportsPdfInput: Boolean
+  supportsReasoningEffort: Boolean
 }
 
 type ApiKeyEndpointScope {
@@ -1248,6 +1285,43 @@ type AppChartConsumer {
   name: String!
 }
 
+type AppCollection {
+  collectionId: String!
+  name: String!
+  draft: AppCollectionDeclaration
+  released: AppCollectionDeclaration
+}
+
+type AppCollectionAccess {
+  get: String!
+  list: String!
+  create: String!
+  update: String!
+  delete: String!
+}
+
+type AppCollectionChange {
+  collection: String!
+  kind: String!
+  operation: String
+  from: String
+  to: String
+  widening: Boolean!
+}
+
+type AppCollectionDeclaration {
+  name: String!
+  schema: String
+  indexed: [String!]!
+  access: AppCollectionAccess!
+}
+
+type AppCollectionsView {
+  store: AppDataStoreState!
+  collections: [AppCollection!]!
+  pendingChanges: [AppCollectionChange!]!
+}
+
 type AppData {
   app: App!
   draft: AppVersion!
@@ -1261,6 +1335,36 @@ type AppData {
   embedRefusal: String
   charts: [String!]!
   releasedCharts: [String!]!
+}
+
+type AppDataStoreState {
+  state: String!
+  kind: String
+  integrationName: String
+  orgDatabaseReady: Boolean!
+}
+
+type AppDocument {
+  id: String!
+  collection: String!
+  key: String
+  version: Long!
+  data: String!
+  createdBy: String
+  createdAt: String!
+  updatedAt: String!
+}
+
+type AppDocumentPage {
+  documents: [AppDocument!]!
+  nextCursor: String
+}
+
+type AppDocumentWriteResult {
+  id: String!
+  version: Long!
+  deleted: Boolean!
+  document: AppDocument
 }
 
 type AppEndpoint {
@@ -1330,6 +1434,16 @@ type AppMutations {
   setAppPublicAccess(publicId: String!, enabled: Boolean!): App
   "Where the app's release runs: standalone (its own origin), embed (only as a page on tasks) or both. Requires canManageReleases. An embed-only app can not be public"
   setAppEmbedMode(publicId: String!, "standalone, embed or both" mode: String!): App
+  "Replace the draft's data collections (complete set). Requires canManageReleases and canBuildWorkflows. Production access comes only from the released version: build and release to change it. Sets up the organization's app-data store on first use"
+  setAppCollections(publicId: String!, "The COMPLETE set; a collection left out is undeclared (its documents are kept)" collections: [AppCollectionGqlInput!]!): AppCollectionsView
+  "Create a document in an app collection. Requires canBuildWorkflows; validated against the collection's schema"
+  createAppDocument(publicId: String!, collection: String!, "The document, a JSON object as text" data: String!, "Optional client id (UUID): a retry with the same id and data is idempotent" id: String, "Optional unique key within the collection" key: String): AppDocumentWriteResult
+  "Update a document: a merge patch, or the whole document with ifVersion. Requires canBuildWorkflows"
+  updateAppDocument(publicId: String!, collection: String!, id: String!, "A JSON merge patch (RFC 7396) as text. Give patch or data" patch: String, "The whole new document as text; needs ifVersion" data: String, "Write only at this version (409 otherwise)" ifVersion: Long): AppDocumentWriteResult
+  "Delete a document. Requires canBuildWorkflows"
+  deleteAppDocument(publicId: String!, collection: String!, id: String!, ifVersion: Long): AppDocumentWriteResult
+  "Keep the organization's app documents in this Postgres integration instead of the organization database. Requires canManageOrgDatabase; refused while the current store holds documents"
+  setAppDataStore("A Postgres integration of the organization, or the organization database's integration" integrationId: String!): AppDataStoreState
 }
 
 type AppOpenDay {
@@ -1356,6 +1470,14 @@ type AppQueries {
   listAppCharts(publicId: String!): [String!]
   "Live public app releases using this saved chart. Same organization; requires canManageDashboards. Draft and deleted references are excluded."
   publicChartConsumers(publicId: String!): [AppChartConsumer!]
+  "Where the organization's app documents live: none, provisioning or ready, and managed (the organization database) or external (a Postgres integration)"
+  appDataStore: AppDataStoreState
+  "An app's data collections: the draft's and the release's declarations, the store, and what releasing would change"
+  appCollections(publicId: String!): AppCollectionsView
+  "A page of an app collection's documents. Requires canQueryOrgDatabase (or canManageOrgDatabase); access rules of the app do not apply"
+  appDocuments(publicId: String!, collection: String!, "Equality filters on indexed fields, as a JSON object; an array value means any of" where: String, "createdAt, -createdAt (default), updatedAt or -updatedAt" order: String, first: Int, after: String): AppDocumentPage
+  "One document by id or key. Requires canQueryOrgDatabase (or canManageOrgDatabase)"
+  appDocument(publicId: String!, collection: String!, id: String, key: String): AppDocument
 }
 
 type AppReleaseEndpoint {
@@ -1802,6 +1924,7 @@ type ChatSettings {
   disabledIntegrationIds: [Long!]!
   disabledToolIds: [Long!]!
   disabledMcpToolIds: [McpToolRef!]!
+  reasoningEffort: ReasoningEffort
 }
 
 type CodeRunRequest {
@@ -2164,6 +2287,7 @@ type Environment {
   updatedBy: Long
   createdAt: String!
   updatedAt: String!
+  usages: [EnvironmentUsage!]!
 }
 
 type EnvironmentBuild {
@@ -2184,6 +2308,8 @@ type EnvironmentMutations {
   rebuildEnvironment(publicId: String!): Environment
   "Delete an environment. Nodes and agents that use it fail, naming it, until they pick another. Requires canManageEnvironments."
   deleteEnvironment(publicId: String!): Boolean
+  "Pin (keep built, never evicted for idleness) or unpin an environment. Pinning counts against the plan's pinned-environment limit (a BILLING_ERROR past it); unpinning is refused with ENVIRONMENT_IN_USE while an endpoint or Tool release, a released agent or the organization's code default uses it. Requires canManageEnvironments."
+  setEnvironmentPinned(publicId: String!, "true pins, false unpins" pinned: Boolean!): Environment
 }
 
 type EnvironmentQueries {
@@ -2200,6 +2326,13 @@ type EnvironmentSpec {
   systemPackages: [String!]!
   setupCommands: [String!]!
   size: EnvironmentSize!
+}
+
+type EnvironmentUsage {
+  kind: EnvironmentUsageKind!
+  name: String!
+  label: String!
+  pins: Boolean!
 }
 
 type FileBatchResultGql {
@@ -3351,6 +3484,7 @@ type PlanLimits {
   monthlyCredits: Long
   rolloverMultiple: Int!
   storageBytes: Long
+  pinnedEnvironments: Int
 }
 
 type PollCheck {
@@ -3438,7 +3572,7 @@ type ProcessMutations {
   "Create a new workflow in a process, optionally duplicating an existing workflow"
   createWorkflow(processId: Long!, name: String!, description: String, duplicateWorkflowId: Long): WorkflowDataGql
   "Save changes to a workflow's nodes and edges"
-  saveWorkflow(workflowData: WorkflowDataGqlInput!, errorPolicyAware: Boolean): WorkflowDataGql
+  saveWorkflow(workflowData: WorkflowDataGqlInput!, errorPolicyAware: Boolean, "Confirms pinning the code environments this release starts runs from. Releasing an endpoint or Tool, or an agent, whose code runs start from an unpinned environment is refused (errorType ENVIRONMENT_NEEDS_PIN, naming them) unless this is true; the pin counts against the plan's pinned-environment limit." pinEnvironments: Boolean): WorkflowDataGql
   "Archive a process and all its workflows"
   archiveProcess(processId: Long!): Boolean
   "Archive a specific workflow"
