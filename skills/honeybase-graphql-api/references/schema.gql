@@ -1436,6 +1436,8 @@ type AppMutations {
   startAppBuild(publicId: String!): AppBuild
   "Mint a single-use, short-lived ticket that signs the caller in to an app origin of any organization they are an active member of (not only the current one). Requires a signed-in user: API keys are refused. The app never sees the Honeybase session"
   mintAppTicket("Which of the app's two origins (draft or release) to sign in to" appHostId: String!): String
+  "Mint an app sign-in ticket like mintAppTicket, together with the callback URL to hand it to. With domainPublicId the ticket is valid only on that domain of the app (it must be one of the app's active domains); without it, only on the app host id origin. Requires a signed-in user: API keys are refused"
+  mintAppSignIn("Which of the app's two origins (draft or release) to sign in to" appHostId: String!, "The app domain the sign-in ends on (the `domain` the app host put in the sign-in link), when it was started on one of the app's domains rather than on its host id origin" domainPublicId: String): AppSignIn
   "Replace the agents this app may invoke. Requires canManageReleases, not just build access: every user of the app can then spend the organization's AI budget through them"
   setAppAgents(publicId: String!, "The COMPLETE list of agents this app may invoke. Anything omitted is undeclared" agentPublicIds: [String!]!): [AppAgent!]
   "Replace the endpoints this app may invoke. Requires canManageReleases and canBuildWorkflows: declaring is a grant, and only someone who may run an endpoint may hand it to an app"
@@ -1495,6 +1497,14 @@ type AppQueries {
 type AppReleaseEndpoint {
   publicId: String!
   name: String!
+}
+
+"A single-use app sign-in ticket and the callback it must be handed to"
+type AppSignIn {
+  "The single-use, short-lived ticket"
+  ticket: String!
+  "Where to send the ticket: the app origin's `/_hb/callback`, built by the server (append `ticket`, `state` and `return` as query parameters)"
+  callbackUrl: String!
 }
 
 type AppSubscriptions {
@@ -3398,7 +3408,7 @@ type OrganizationQueries {
   webDefaults: OrganizationWebDefaults
   "The organization's run_code setting: what code Barry and MCP clients run may reach, and what a newly attached agent run_code tool starts with. A run with no internet and no package installs runs without asking; any other setting asks first (a standing approval can cover it). Readable by any authenticated caller of the organization."
   codeDefaults: OrganizationCodeDefaults
-  "Honeydrops AI hosting policy; BYOK connections are unaffected. Missing stored setting defaults to ZeroDataRetention."
+  "Honeydrops AI hosting policy; BYOK connections are unaffected. Missing stored setting defaults to NoTraining."
   aiHosting: OrganizationAiHosting
 }
 
