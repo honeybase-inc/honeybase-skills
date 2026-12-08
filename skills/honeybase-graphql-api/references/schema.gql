@@ -1255,6 +1255,7 @@ type App {
   updatedAt: String!
   publicAccess: Boolean!
   embedMode: String!
+  takedown: AppTakedown
 }
 
 type AppAgent {
@@ -1499,6 +1500,12 @@ type AppReleaseEndpoint {
 type AppSubscriptions {
   "Stream a build's row until it reaches a terminal state (succeeded or failed)"
   watchAppBuild(publicId: String!): [AppBuild!]
+}
+
+type AppTakedown {
+  reason: String!
+  note: String!
+  at: String!
 }
 
 type AppUpgradeResult {
