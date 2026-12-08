@@ -2381,6 +2381,8 @@ type FileMutations {
   addFile("A committed upload of yours (requestWorkflowFileUploadUrl, then commitWorkflowFileUpload)" publicId: String!, "A Files folder; absent leaves it Unfiled" folderId: Long): LibraryFile
   "A single-use link (60 s) that shows an HTML page from Files on the page host, sandboxed and closed to the network. Only for a page you may see."
   pageTicket(publicId: String!): String
+  "Show a Word, Excel or PowerPoint file as a PDF: converted once, in a sandbox the organization pays for (a few seconds the first time). Only for a file you may see."
+  pdfPreview(publicId: String!): FilePdfPreviewGql
   "Pick the Files folder an agent's run_code works in, or go back to the one it makes itself. Manage agents."
   setAgentWorkspace(agentPublicId: String!, "A Files folder; absent goes back to the folder the agent makes itself" folderId: Long): WorkspaceFolderGql
 }
@@ -2390,6 +2392,14 @@ type FilePageGql {
   nextCursor: String
   "Matching files in all, when paging by number"
   total: Long
+}
+
+type FilePdfPreviewGql {
+  "ready (url is set), converting (ask again in a few seconds) or unavailable (reason says why)"
+  status: String!
+  "A short-lived inline link to the PDF converted from the file"
+  url: String
+  reason: String
 }
 
 type FileQueries {
