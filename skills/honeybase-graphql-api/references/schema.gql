@@ -1963,6 +1963,7 @@ type CodeSecretAttachment {
 type ConnectableApp {
   id: String!
   title: String!
+  description: String!
   category: AppCategory!
   logo: String!
   mcp: McpPreset
