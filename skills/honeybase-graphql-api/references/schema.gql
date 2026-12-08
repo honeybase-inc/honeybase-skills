@@ -1392,12 +1392,18 @@ type AppFile {
   content: String!
   createdAt: String!
   updatedAt: String!
+  sha256: String
+  contentType: String
+  sizeBytes: Long
+  downloadUrl: String
 }
 
 type AppFileSummary {
   path: String!
   sizeBytes: Int!
   updatedAt: String!
+  contentType: String
+  sha256: String
 }
 
 type AppHost {
@@ -1416,7 +1422,7 @@ type AppMutations {
   "Delete an app, its versions, files and origins"
   deleteApp(publicId: String!, "Required to delete a RELEASED app: doing so takes down a URL people may have bookmarked" confirmReleased: Boolean!): Boolean
   "Create or replace one file in the app's DRAFT. No mutation names a version: a released version is unreachable from every write path"
-  writeAppFile(publicId: String!, "Repo-relative, under src/ or public/. src/honeybase/ is reserved for the generated SDK" path: String!, content: String!): AppFile
+  writeAppFile(publicId: String!, "Repo-relative, under src/ or public/. src/honeybase/ is reserved for the generated SDK. Images, fonts and video (png, jpg, webp, avif, gif, ico, woff2, woff, ttf, otf, mp4, webm) live under public/ or src/assets/" path: String!, "A text file's complete content. Give exactly one of content, contentBase64 or fromFileId" content: String, "A binary file's bytes, base64 (a data: URI is accepted), at most 4 MB decoded. The type is sniffed from the bytes and must match the extension; photos and videos are stripped of metadata (location, camera), keeping only orientation" contentBase64: String, "A binary file from the organization's files (one you may see), copied into the app. How the app editor uploads: requestWorkflowFileUploadUrl (with appPath), commitWorkflowFileUpload, then this" fromFileId: String): AppFile
   "Delete one file from the app's draft"
   deleteAppFile(publicId: String!, path: String!): Boolean
   "Move one file within the app's draft"
@@ -3627,7 +3633,7 @@ type ProcessMutations {
   "Mint a short-lived signed download URL for a file produced by a workflow node. Takes the `id` from the file reference in a node's output. Holding a reference is not authority to read the file: the URL is minted per request for a member who may see the file's source (its run, agent run, task, form, conversation or MCP session; the same rule as the `files` library) and is never stored in run state, the run cache, or an AI context."
   workflowFileDownloadUrl(publicId: String!, source: String, inline: Boolean): String
   "Sign a direct browser upload of a file for use in workflows, and record it pending. The browser POSTs the bytes straight to the bucket with the returned fields (the `file` part last) and then calls `commitWorkflowFileUpload` with the returned public id. Requires canBuildWorkflows; the file counts against the organization's storage quota and is reaped on the same 30-day clock as files produced by runs."
-  requestWorkflowFileUploadUrl(fileName: String!, contentType: String!, declaredSize: Long!): WorkflowFileUploadTicket
+  requestWorkflowFileUploadUrl(fileName: String!, contentType: String!, declaredSize: Long!, "The app file this upload is for (e.g. src/assets/intro.mp4), when it is one: the app's per-type limits apply (images 10 MB, fonts 5 MB, video 100 MB) instead of the workflow upload limit and type list, and the stored type comes from the extension. Write it with writeAppFile(fromFileId) once committed" appPath: String): WorkflowFileUploadTicket
   "Verify an uploaded file landed and mark it committed, returning the file reference to use in expressions. The size declared when the upload was requested is a client claim; this checks the real object size."
   commitWorkflowFileUpload(publicId: String!): String
   "Suggest a CSV dialect (delimiter, charset) by sampling the start of an uploaded file. A suggestion only — it pre-fills the editor's dialect form, and what is saved on the node is what runs. Returns null when nothing can be inferred confidently. Org-scoped like every other file read."
