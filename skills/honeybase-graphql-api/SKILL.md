@@ -1,7 +1,7 @@
 ---
 name: honeybase-graphql-api
 description: Use the Honeybase GraphQL API with an organization API key (hbk_...) — tasks, processes/workflows, runs, teams, schedules, availability, agents. Honeybase is a workflow-automation platform with no public documentation; AI models are not trained on it, so ALWAYS load this skill before writing any query, mutation or integration against a Honeybase server. Includes the full GraphQL schema as a greppable reference.
-version: 2026-12-08
+version: 2026-12-09
 ---
 
 # Honeybase GraphQL API
@@ -103,7 +103,12 @@ but it is never counted in run metrics or the Runs meter, and Run History badges
   re-run; a run that never started has no delivery and is refused). The past run is
   never modified; the test links to it. Or `customInputs: [{nodeName, output}]` for
   steps BEFORE the one that runs — `output` is a JSON-encoded step result; the run is
-  labelled as using made-up inputs. Neither = the triggers' sample payloads.
+  stored with `testInputs: "custom"` and Run History badges it "Made-up inputs" for
+  good. Neither = the triggers' sample payloads.
+- `processes.planTestRun` takes the same arguments and runs nothing: it returns what
+  would be reused and re-run, and a `graphFingerprint`. Pass that to `testWorkflow` as
+  `graphFingerprint` to refuse the run (nothing executes) if the workflow or the replay
+  plan changed in between.
 - Version: `workflowPublicId` (a draft or release); omit it with `fromRunId` to run the
   exact version that run used.
 - A step inside a loop: `STEP` with `fromRunId`, `loopName` (a loop around the step)
