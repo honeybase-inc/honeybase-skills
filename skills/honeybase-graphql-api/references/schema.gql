@@ -2878,9 +2878,9 @@ type McpConnectionDetail {
 type McpConnectionMutations {
   "Suggest a tier for one current tool definition; never approves (requires canManageIntegrations)"
   suggestMcpToolTier(integrationId: Long!, toolName: String!, expectedDefinitionHash: String!, aiIntegrationId: Long!, model: String!): McpConnectionTool
-  "Contact the server now and reconcile the tool ledger (requires canManageIntegrations)"
+  "Contact the server now and reconcile the tool ledger; new tools are approved with a default tier and changed definitions re-pinned (requires canManageIntegrations)"
   syncMcpConnection(integrationId: Long!): McpConnectionDetail
-  "Approve tools at an access tier, pinning the reviewed definitions"
+  "Set tools' access tier, pinning the current definitions. Tools are approved automatically when a connection syncs; this changes a tier, or re-enables a revoked tool"
   approveMcpTools(integrationId: Long!, approvals: [McpToolApprovalInput!]!): McpConnectionDetail
   "Revoke previously approved tools"
   revokeMcpTools(integrationId: Long!, toolNames: [String!]!): McpConnectionDetail
@@ -3257,6 +3257,10 @@ type OAuthConsentRequestGql {
   challenge: String!
   clientName: String
   requestedScopes: [String!]!
+  "Whether the grant can keep the client connected past its 1-hour access token (a refresh token): true when the client registered for refresh tokens"
+  canStayConnected: Boolean!
+  "Host the browser returns to after consent (the authorize request's redirect_uri), so the user can spot a request they did not start"
+  redirectHost: String
 }
 
 type OAuthMutations {
@@ -3265,7 +3269,7 @@ type OAuthMutations {
   "Reject a pending OAuth login challenge; returns the URL the browser must follow"
   rejectLoginRequest(challenge: String!): OAuthRedirect
   "Accept a pending OAuth consent challenge, binding the grant to the chosen organization (must be one the user can switch to); returns the URL the browser must follow"
-  acceptConsentRequest(challenge: String!, organizationId: Long!): OAuthRedirect
+  acceptConsentRequest(challenge: String!, organizationId: Long!, "The requested scopes to grant; may only narrow the request (a scope the client did not request is refused). Omitted: every requested scope" grantedScopes: [String!], "Keep the client connected past its 1-hour access token (grant a refresh token when the client registered for one). Omitted: true" stayConnected: Boolean): OAuthRedirect
   "Reject (deny) a pending OAuth consent challenge; returns the URL the browser must follow"
   rejectConsentRequest(challenge: String!): OAuthRedirect
 }
