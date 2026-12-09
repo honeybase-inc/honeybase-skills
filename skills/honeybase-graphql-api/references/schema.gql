@@ -578,6 +578,19 @@ input TaskPageInput {
   pageId: String
 }
 
+input TaskSummarySettingsInput {
+  enabled: Boolean!
+  frequency: String!
+  weekdays: [Int!]!
+  minuteOfDay: Int!
+  timezone: String!
+  language: String
+  includeCounters: Boolean!
+  includeTeams: Boolean!
+  includeOverdue: Boolean!
+  includeDueToday: Boolean!
+}
+
 input TaskViewColumnInput {
   key: String!
 }
@@ -1547,6 +1560,18 @@ type AppReleaseEndpoint {
   name: String!
 }
 
+type AppSaleFeeAmount {
+  currency: String!
+  amount: Long!
+}
+
+type AppSaleFeeSummary {
+  unbilled: [AppSaleFeeAmount!]!
+  billedUsdCents: Long!
+  lastBilledAt: ZonedDateTime
+  onInvoice: Boolean!
+}
+
 "A single-use app sign-in ticket and the callback it must be handed to"
 type AppSignIn {
   "The single-use, short-lived ticket"
@@ -2418,6 +2443,15 @@ type EnvironmentUsage {
   pins: Boolean!
 }
 
+type FailedConnectionAlerts {
+  canConfigure: Boolean!
+  canChooseConnections: Boolean!
+  enabled: Boolean!
+  scope: String!
+  integrationIds: [Long!]!
+  isDefault: Boolean!
+}
+
 type FileBatchResultGql {
   publicId: String!
   "The file after the action; absent when it was refused"
@@ -3209,6 +3243,11 @@ type NotificationQueries {
   listNotifications(unreadOnly: Boolean, limit: Int): [Notification!]
 }
 
+type NotificationSettings {
+  taskSummary: TaskSummarySettings!
+  failedConnections: FailedConnectionAlerts!
+}
+
 type NotificationSubscriptions {
   "Subscribe to the signed-in user's live notifications (the bell/badge)"
   watchNotifications: [Notification!]
@@ -3377,6 +3416,10 @@ type OrgStripeAccount {
   connectedByName: String
   checkedAt: ZonedDateTime
   disconnectedAt: ZonedDateTime
+  country: String
+  appSalesNote: String
+  feeCollection: String
+  oxxo: StripeOxxo
 }
 
 type Organization {
@@ -3561,6 +3604,8 @@ type PaymentsMutations {
   refreshStripeAccount: PaymentsSettings
   "Disconnect the organization's Stripe account: Honeybase loses access to it. The account stays the organization's, with its payouts, customers and subscriptions; nothing in it is changed or cancelled. Requires canManageBilling."
   disconnectStripeAccount: PaymentsSettings
+  "Turn OXXO cash payments on or off for the organization's Stripe account: only an account in Mexico created through Honeybase (an account linked from an existing Stripe account changes it in its own Stripe Dashboard). On asks Stripe for the OXXO capability and lets Stripe Checkout offer OXXO; off stops Checkout offering it. Returns the settings with what Stripe reports. Requires canManageBilling."
+  setStripeOxxo("true to offer OXXO at checkout, false to stop." enabled: Boolean): PaymentsSettings
 }
 
 type PaymentsQueries {
@@ -3573,6 +3618,8 @@ type PaymentsSettings {
   unavailableReason: String
   createCountries: [String!]!
   account: OrgStripeAccount
+  platformFeeBasisPoints: Int
+  appSaleFees: AppSaleFeeSummary
 }
 
 type Permissions {
@@ -4330,6 +4377,13 @@ type SpreadsheetRef {
   name: String!
 }
 
+type StripeOxxo {
+  canChange: Boolean!
+  wanted: Boolean
+  capability: String
+  offered: Boolean
+}
+
 type Subscriptions {
   "Process and workflow subscriptions"
   processes: ProcessSubscriptions!
@@ -4538,6 +4592,21 @@ type TaskSeriesPoint {
 type TaskSubscriptions {
   "Subscribe to real-time task create/update/delete events for the organization, pre-filtered by the same filters as the Task View list"
   watchTasks(startDate: LocalDate, endDate: LocalDate, includeCompleted: Boolean, assignedTo: [Long!], priorities: [String!], relatedProcess: Long, relatedTeam: Long, relatedTeams: [Long!], completedFrom: LocalDate, completedTo: LocalDate, searchQuery: String, "Only manual tasks (no related workflow/process)" manualOnly: Boolean, "Optional lower bound on the task's due time. Tasks with no due time (date-only) are never excluded by it." dueFromAt: ZonedDateTime, "Optional upper bound on the task's due time. Tasks with no due time (date-only) are never excluded by it." dueToAt: ZonedDateTime, "Optional lower bound on the task's completion time. Tasks with no completion time are never excluded by it." completedFromAt: ZonedDateTime, "Optional upper bound on the task's completion time. Tasks with no completion time are never excluded by it." completedToAt: ZonedDateTime, "Only the events of this one task (its public id), for a view of a single task. The other filters still decide `matches`." taskPublicId: String): [TaskEventGql!]
+}
+
+type TaskSummarySettings {
+  enabled: Boolean!
+  frequency: String!
+  weekdays: [Int!]!
+  minuteOfDay: Int!
+  timezone: String!
+  language: String
+  includeCounters: Boolean!
+  includeTeams: Boolean!
+  includeOverdue: Boolean!
+  includeDueToday: Boolean!
+  pausedUntil: String
+  nextSendAt: String
 }
 
 type TaskUpdateEntry {
@@ -4803,6 +4872,12 @@ type UserData {
 type UserMutations {
   "Set the signed-in user’s preferred language for billing notices. Supported values: en, es, es_MX. Requires authentication; affects only the caller."
   setPreferredLanguage(language: String!): Boolean
+  "Save the signed-in user's task summary email schedule. frequency: every_day, weekdays, custom_days (weekdays = the ISO days, 1 = Monday) or weekly (exactly one day). minuteOfDay is the local send time in timezone (IANA). language: en, es, es_MX, or null to follow the app language. Returns the saved settings with the next send."
+  updateTaskSummarySettings(settings: TaskSummarySettingsInput!): TaskSummarySettings
+  "Lift a 'pause for a week' on the signed-in user's task summary email before it runs out."
+  resumeTaskSummary: TaskSummarySettings
+  "Choose whether the signed-in user is emailed when one of the active organization's connections stops working: enabled, and scope 'all' (every connection, including ones added later) or 'selected' (only integrationIds). Requires canManageIntegrations, or being named on one of its MCP connections (notifyUserIds): such a member only turns the emails for those connections on or off, and scope and integrationIds are ignored. Without a saved choice, admins get every connection, named members the connections that name them, others none."
+  updateFailedConnectionAlerts(enabled: Boolean!, scope: String!, integrationIds: [Long!]!): FailedConnectionAlerts
   "Create a new user in the organization (requires canManageUsers permission). Returns an outcome rather than failing when the email already has an account: `accountExistsElsewhere` means the address belongs to a real person in another organization, who must be invited and must consent."
   createUser(firstName: String!, lastName: String, email: String!, roleId: Long, teamIds: [Long!]): CreateUserResult
   "Update a user's role in this organization (requires canManageUsers permission). For an external member this changes their role here only, never in their home organization."
@@ -4842,6 +4917,8 @@ type UserQueries {
   "What removing an external member's access would do, so the confirmation dialog can state it (requires canManageUsers permission)"
   planRemoveAccess(webUserId: Long!): RemoveAccessPlan
   planDeactivation(webUserId: Long!): MemberDeactivationPlan
+  "The signed-in user's notification settings: the task summary email schedule (on by default: weekdays at 07:00 in the home organization's timezone until changed). Personal; requires a user session."
+  myNotificationSettings: NotificationSettings
 }
 
 type WebMonitorStatus {
