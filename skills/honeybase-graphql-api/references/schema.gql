@@ -1443,6 +1443,12 @@ type AppHost {
   hostId: String!
 }
 
+type AppHtmlImportResult {
+  files: Int!
+  assets: Int!
+  summary: String!
+}
+
 type AppLauncherEntry {
   publicId: String!
   name: String!
@@ -1462,6 +1468,8 @@ type AppMutations {
   deleteApp(publicId: String!, "Required to delete a RELEASED app: doing so takes down a URL people may have bookmarked" confirmReleased: Boolean!): Boolean
   "Create or replace one file in the app's DRAFT. No mutation names a version: a released version is unreachable from every write path"
   writeAppFile(publicId: String!, "Repo-relative, under src/ or public/. src/honeybase/ is reserved for the generated SDK. Images, fonts and video (png, jpg, webp, avif, gif, ico, woff2, woff, ttf, otf, mp4, webm) live under public/ or src/assets/" path: String!, "A text file's complete content. Give exactly one of content, contentBase64 or fromFileId" content: String, "A binary file's bytes, base64 (a data: URI is accepted), at most 4 MB decoded. The type is sniffed from the bytes and must match the extension; photos and videos are stripped of metadata (location, camera), keeping only orientation" contentBase64: String, "A binary file from the organization's files (one you may see), copied into the app. How the app editor uploads: requestWorkflowFileUploadUrl (with appPath), commitWorkflowFileUpload, then this" fromFileId: String): AppFile
+  "Import an HTML page (a saved page or a Claude HTML artifact) into the app's DRAFT: markup becomes TSX components, styles src/app.css, the head src/app.json, embedded files app assets; its scripts are written unrun to src/legacy/. Replaces src/App.tsx, src/app.css, src/app.json and the previous import's files. Nothing on the page runs on the server"
+  importAppHtml(publicId: String!, "The HTML page, uploaded to the organization's files first (requestWorkflowFileUploadUrl with an .html name, commitWorkflowFileUpload), at most 25 MB. One you may see" fromFileId: String!): AppHtmlImportResult
   "Delete one file from the app's draft"
   deleteAppFile(publicId: String!, path: String!): Boolean
   "Move one file within the app's draft"
