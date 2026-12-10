@@ -274,6 +274,8 @@ input AppCollectionGqlInput {
   indexed: [String!]
   "Who may get, list, create, update, delete through the app: nobody, members (default), creator (own documents only) or public"
   access: AppCollectionAccessInput
+  "1 to 3650: once released, documents not changed for this many days are deleted. Leave out to keep them until deleted"
+  retentionDays: Int
 }
 
 input BillingUsageFiltersInput {
@@ -1356,6 +1358,7 @@ type AppCollectionChange {
   from: String
   to: String
   widening: Boolean!
+  deletesNow: Long
 }
 
 type AppCollectionDeclaration {
@@ -1363,6 +1366,7 @@ type AppCollectionDeclaration {
   schema: String
   indexed: [String!]!
   access: AppCollectionAccess!
+  retentionDays: Int
 }
 
 type AppCollectionsView {
@@ -1384,6 +1388,26 @@ type AppData {
   embedRefusal: String
   charts: [String!]!
   releasedCharts: [String!]!
+}
+
+type AppDataImpact {
+  documents: Long!
+  workflowRuns: Long!
+}
+
+type AppDataJobView {
+  id: String!
+  kind: String!
+  state: String!
+  documents: Long!
+  editsCleared: Long!
+  app: String
+  collection: String
+  fileId: String
+  error: String
+  createdAt: String!
+  doneAt: String
+  alreadyPending: Boolean!
 }
 
 type AppDataStoreState {
@@ -1517,6 +1541,12 @@ type AppMutations {
   deleteAppDocument(publicId: String!, collection: String!, id: String!, ifVersion: Long): AppDocumentWriteResult
   "Keep the organization's app documents in this Postgres integration instead of the organization database. Requires canManageOrgDatabase; refused while the current store holds documents"
   setAppDataStore("A Postgres integration of the organization, or the organization database's integration" integrationId: String!): AppDataStoreState
+  "Export every app document the person created, across every app and collection of the organization, as a gzipped NDJSON file (a job: poll appDataJob for its fileId). Only the requester and members with canManageOrgDatabase can open the file. Requires canQueryOrgDatabase (or canManageOrgDatabase). A pending export for the same person is returned instead of a second one"
+  exportAppDataForPerson("The person's email address" email: String!): AppDataJobView
+  "Delete every app document the person created, across every app and collection, and clear them as last editor of others' documents (a job). Cannot be undone. Workflows listening to those collections hear of each deletion with ids only. Requires canManageOrgDatabase"
+  eraseAppDataForPerson("The person's email address" email: String!): AppDataJobView
+  "Delete every document of one of the app's collections (a job). The collection and its declaration stay; no workflow runs. Cannot be undone. Requires canManageReleases and canBuildWorkflows"
+  deleteAppCollectionData(publicId: String!, "Collection name" collection: String!): AppDataJobView
 }
 
 type AppOpenDay {
@@ -1551,6 +1581,12 @@ type AppQueries {
   appDocuments(publicId: String!, collection: String!, "Equality filters on indexed fields, as a JSON object; an array value means any of" where: String, "createdAt, -createdAt (default), updatedAt or -updatedAt" order: String, first: Int, after: String): AppDocumentPage
   "One document by id or key. Requires canQueryOrgDatabase (or canManageOrgDatabase)"
   appDocument(publicId: String!, collection: String!, id: String, key: String): AppDocument
+  "An app data export, erasure or emptied collection: its state, the documents so far and the export's file id. The requester, or a member with canManageOrgDatabase"
+  appDataJob("The job id a privacy request returned" id: String!): AppDataJobView
+  "How many app documents the person created across every app of the organization, and the workflow runs erasing them may start. Requires canQueryOrgDatabase, canManageOrgDatabase or canManageUsers. An unknown address answers 0"
+  appDataForPerson("The person's email address" email: String!): AppDataImpact
+  "How many documents emptying this collection would delete. Requires canManageReleases and canBuildWorkflows"
+  appCollectionDataImpact(publicId: String!, "Collection name" collection: String!): AppDataImpact
   "The Apps launcher (agent mode): the organization's apps that run on their own address (mode Standalone or Both), with the release host. A member gets Live apps (released, not paused), which any member may open; a member who can build also gets Draft and Paused apps. Empty while agent mode is not available to the organization."
   launcherApps: [AppLauncherEntry!]
 }
@@ -3777,7 +3813,7 @@ type ProcessMutations {
   "Cancel a pending scheduled run by public UUID. Already-cancelled is idempotent; firing or completed rows cannot be cancelled. Requires canBuildWorkflows in the owning organization."
   cancelScheduledRun(id: String!): ScheduledRun
   "Create a new process with a default workflow"
-  createProcess(name: String!, description: String!, kind: String, timeoutMs: Long, "The trigger the first draft starts with: schedule, webhook, form or manual (the webhook scaffold, which is what a manual run starts from). Omitted = webhook. Standard processes only; an endpoint keeps its own scaffold. Nothing is activated until a release." triggerKind: String): CreateProcessResultGql
+  createProcess(name: String!, description: String!, kind: String, timeoutMs: Long, "The trigger the first draft starts with: schedule, webhook, form or manual (the webhook scaffold, which is what a manual run starts from). Omitted = webhook. Standard processes only; an endpoint keeps its own scaffold. Nothing is activated until a release." triggerKind: String, "Save as a process: the workflowPublicId of a scratch workflow (Barry's or an MCP client's hidden draft, from open_scratch_workflow) whose draft becomes the new process's first draft. A copy: the scratch is unchanged. Standard processes only, and not with triggerKind (the copy keeps its own trigger). Only the scratch's owner can name it." fromScratch: String): CreateProcessResultGql
   "Create a new workflow in a process, optionally duplicating an existing workflow"
   createWorkflow(processId: Long!, name: String!, description: String, duplicateWorkflowId: Long): WorkflowDataGql
   "Save changes to a workflow's nodes and edges"
