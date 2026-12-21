@@ -1256,6 +1256,9 @@ type AiModelInfo {
   creditsPerMillionOutput: Float
   supportsPdfInput: Boolean
   supportsReasoningEffort: Boolean
+  outputsImage: Boolean
+  imageOutputCostPerToken: Float
+  honeydropsPerImage: Float
 }
 
 type ApiKeyEndpointScope {
@@ -1285,6 +1288,16 @@ type ApiKeyQueries {
   listMyApiKeys: [OrgApiKey!]
   "Active API keys scoped to invoke the given endpoint (process public id): every one for a caller with canManageApiKeys, otherwise only the caller's own personal keys. Requires a user session."
   listKeysForEndpoint(processPublicId: String!): [OrgApiKey!]
+}
+
+type ApiPreset {
+  authorizationUrl: String!
+  tokenUrl: String!
+  scopes: String!
+  baseUrl: String!
+  credentialAppId: String!
+  defaultHeaders: String!
+  testPath: String!
 }
 
 type App {
@@ -1786,6 +1799,7 @@ type BillingActivity {
   credits: Long
   planKind: String
   effectiveAt: ZonedDateTime
+  level: Int
 }
 
 type BillingCheckoutReturn {
@@ -1795,6 +1809,7 @@ type BillingCheckoutReturn {
   fulfilled: Boolean!
   runsAdded: Long
   creditsAdded: Long
+  level: Int
 }
 
 type BillingCreditsAdded {
@@ -1810,9 +1825,9 @@ type BillingCreditsUsage {
 
 type BillingMutations {
   "Open hosted USD Checkout for a configured paid plan. Requires canManageBilling, Stripe provider and a non-Internal plan; existing subscribers use the portal. No entitlements are granted on return."
-  startCheckout(planKind: String!): String
+  startCheckout(planKind: String!, level: Int): String
   "Open the configured Stripe billing portal for this organization, optionally at a specific step (`flow`). Requires canManageBilling and Stripe provider; Internal plans are excluded. A plan change needs an existing subscription."
-  openBillingPortal("Where the portal opens: `payment_method_update` (replace the card) or `subscription_update` (change plan; with `planKind`, a plan above the current one opens Stripe's confirmation with that plan preselected, a lower one opens Stripe's plan picker, which schedules it for the end of the period). Omit for the portal home." flow: String, "The plan to change to, for `flow: subscription_update`: starter, pro or advanced." planKind: String): String
+  openBillingPortal("Where the portal opens: `payment_method_update` (replace the card) or `subscription_update` (change plan; with `planKind`, a plan above the current one opens Stripe's confirmation with that plan preselected, a lower one opens Stripe's plan picker, which schedules it for the end of the period). Omit for the portal home." flow: String, "The plan to change to, for `flow: subscription_update`: starter, pro or advanced." planKind: String, "Capacity level (1–3). Required when changing from level 2 or 3." level: Int): String
   "Buy a configured Runs pack by its quantity. Requires canManageBilling; fulfillment follows a verified paid webhook."
   buyRuns(pack: Long!): String
   "Buy a configured Credits pack by its quantity. Requires canManageBilling; fulfillment follows a verified paid webhook."
@@ -1828,6 +1843,7 @@ type BillingPlanOffer {
   kind: String!
   priceCents: Int!
   limits: PlanLimits
+  level: Int!
 }
 
 type BillingPollingUsage {
@@ -2044,6 +2060,7 @@ type BuiltinWebOptions {
   loginIntegrationId: Long
   proxies: Boolean!
   research: ResearchOptions
+  imageModel: String
 }
 
 type ChatDataGql {
@@ -2100,12 +2117,19 @@ type ConnectableApp {
   logo: String!
   mcp: McpPreset
   connectedIntegrations: [ConnectedAppIntegration!]!
+  nativeIntegrationType: String
+  api: ApiPreset
 }
 
 type ConnectedAppIntegration {
   id: Long!
   publicId: String!
   name: String!
+  authorized: Boolean
+  consentCompleted: Boolean
+  authorizationError: String
+  connectedAccount: String
+  connectedByName: String
 }
 
 type ConnectionProbe {
@@ -2700,6 +2724,10 @@ type Integration {
 }
 
 type IntegrationMutations {
+  "Check the saved bastion before authentication without accepting a changed key. Requires canManageIntegrations."
+  checkSshHost(integrationId: Long!): SshHostStatus
+  "Confirm a specific independently verified SSH host fingerprint. Rechecks the host and refuses stale reviews. Requires a signed-in integration manager."
+  confirmSshHost(integrationId: Long!, review: String!, fingerprint: String!): SshHostStatus
   "Create or reuse a separate MCP connection using a saved Exa, Firecrawl or Browserbase integration key (requires canManageIntegrations). Tools still require administrator review and approval; future key changes are independent."
   connectVendorMcp(integrationId: Long!): Integration
   "Create a new integration (requires canManageIntegrations permission)"
@@ -2737,6 +2765,10 @@ type IntegrationMutations {
 }
 
 type IntegrationQueries {
+  "Trusted and observed SSH host fingerprints for a saved SQL connection and its affected workspace connections. Requires canManageIntegrations."
+  sshHostStatus(integrationId: Long!): SshHostStatus
+  "SQL integrations blocked by SSH host key changes in this workspace. Requires canManageIntegrations."
+  changedSshHosts: [Long!]
   "Current and historical uses of an integration; only current uses block deletion"
   integrationUsages(integrationId: Long!): IntegrationUsagesView
   "Current usage counts by integration and kind for this organization"
@@ -3180,6 +3212,13 @@ type Mutations {
   files: FileMutations!
 }
 
+"A member's own media models in one organization. image is their saved default (null: the organization's); effectiveImage is what their Barry chats and MCP calls draw with now; organizationImage is what they would use without a default of their own."
+type MyMediaModels {
+  image: String
+  effectiveImage: String
+  organizationImage: String
+}
+
 type MyWorkSummary {
   webUserId: Long!
   available: Boolean!
@@ -3468,9 +3507,9 @@ type Organization {
   timezone: String!
 }
 
-"Agent mode rollout state of the caller's organization. Every flag is false while the deployment switches are off."
+"Agent mode rollout state of the caller's organization. All organizations share the same design regardless of Agent mode availability."
 type OrganizationAgentModeAccess {
-  "This organization gets the new look"
+  "Always true. Retained for clients that checked the design rollout."
   newLook: Boolean!
   "This organization's builders may use agent mode"
   agentModeAvailable: Boolean!
@@ -3515,6 +3554,13 @@ type OrganizationInvitation {
   expiresAt: String!
 }
 
+"The models an organization makes media with. image is the saved default (null: Honeybase's); effectiveImage is what an image drawn now with nothing else chosen would use (null when no image model is available)."
+type OrganizationMediaModels {
+  image: String
+  effectiveImage: String
+  canEdit: Boolean!
+}
+
 type OrganizationMutations {
   "Switch to a different organization the user has access to"
   switchOrganization(organizationId: Long!): AuthTokens
@@ -3536,6 +3582,10 @@ type OrganizationMutations {
   updateOnboardingState(step: String!): OnboardingState
   "Store the signed-in person's Agent / Advanced choice for this organization; returns the stored choice. Only their own choice. Refused for API keys, and unless they get the toggle: agent mode available to the organization, not an Operator, and allowed to build workflows."
   setMyMode(mode: AgentModeChoice!, "Only store it when the person has no choice yet; an existing choice (another device's) is kept and returned." ifUnset: Boolean): AgentModeChoice
+  "Set or clear (null) the organization's default image model. Requires Owner or Admin role; API keys cannot write it. The model must be one aiImageModels lists right now."
+  setOrganizationImageModel("A model id from aiImageModels; null clears the default." model: String): OrganizationMediaModels
+  "Set or clear (null) the signed-in member's own default image model in this organization. Any member; API keys are refused. The model must be one aiImageModels lists right now."
+  setMyImageModel("A model id from aiImageModels; null clears the default." model: String): MyMediaModels
 }
 
 type OrganizationPlan {
@@ -3564,6 +3614,11 @@ type OrganizationPlan {
   creditsUsage: BillingCreditsUsage
   storageUsage: BillingStorageUsage
   portalAvailable: Boolean!
+  level: Int
+  capacityOffers: [BillingPlanOffer!]!
+  pendingKind: String
+  pendingLevel: Int
+  scheduledAt: ZonedDateTime
 }
 
 type OrganizationQueries {
@@ -3581,6 +3636,12 @@ type OrganizationQueries {
   onboardingState: OnboardingState
   "The signed-in person's Agent / Advanced choice for this organization, or null when they have not chosen. API keys are refused."
   myMode: AgentModeChoice
+  "The organization's default model for images Barry, agents and MCP clients make, and the model used when nothing else is chosen. Readable by any authenticated caller of the organization."
+  mediaModels: OrganizationMediaModels
+  "The signed-in member's own default image model in this organization, used by their Barry chats and MCP calls (never by agent runs). API keys are refused."
+  myMediaModels: MyMediaModels
+  "The Honeydrops models that can make images under this organization's AI hosting setting, each with an estimate in Honeydrops per image. Empty when the list cannot be read right now."
+  aiImageModels: [AiModelInfo!]
 }
 
 "Organization web defaults. A null entry means that tool's Honeybase default: Exa search, Firecrawl fetch, Browserbase interaction, all paid by Honeybase."
@@ -4415,6 +4476,19 @@ type SlackUserRef {
 type SpreadsheetRef {
   id: String!
   name: String!
+}
+
+type SshHostStatus {
+  host: String!
+  port: Int!
+  fingerprint: String
+  candidate: String
+  algorithm: String
+  source: String!
+  checkedAt: String
+  review: String!
+  integrations: [String!]!
+  history: [String!]!
 }
 
 type StripeOxxo {
