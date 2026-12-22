@@ -156,6 +156,23 @@ enum HoneydropsEstimateBasis {
   OwnKeys
 }
 
+enum LinkTargetKind {
+  ActionAuthorization
+  Agent
+  App
+  Chart
+  Dashboard
+  Environment
+  Form
+  Integration
+  Process
+  RunAuthorization
+  Skill
+  Task
+  Tool
+  Workflow
+}
+
 enum NetworkLevel {
   All
   Domains
@@ -2471,7 +2488,7 @@ type EnvironmentMutations {
   "Create an environment; it builds on E2B in about a minute. Requires canManageEnvironments."
   createEnvironment("Unique in the organization, at most 80 characters" name: String!, description: String, spec: EnvironmentSpecInput!): Environment
   "Change an environment. A new spec builds; runs keep the previous version until it is ready, and a failed build leaves it serving. Requires canManageEnvironments."
-  updateEnvironment(publicId: String!, name: String, description: String, "The whole new spec. A changed spec builds; the previous version keeps serving until the build is ready" spec: EnvironmentSpecInput): Environment
+  updateEnvironment(publicId: String!, name: String, description: String, "The whole new spec. A changed spec builds; the previous version keeps serving until the build is ready" spec: EnvironmentSpecInput, "The spec this edit started from, as read. When given and the stored spec has changed since (another person, Barry or an MCP client edited it), the update is refused with ENVIRONMENT_CHANGED instead of overwriting that change: read the environment again and reapply the edit. Only the fields you send are checked; send each one exactly as you read it. A spec equal to its baseSpec is not written, so a rename never conflicts" baseSpec: EnvironmentSpecInput): Environment
   "Build the latest spec again, after a failed build. Requires canManageEnvironments."
   rebuildEnvironment(publicId: String!): Environment
   "Delete an environment. Nodes and agents that use it fail, naming it, until they pick another. Requires canManageEnvironments."
@@ -3624,6 +3641,8 @@ type OrganizationPlan {
 type OrganizationQueries {
   "List of organizations the current user can switch to"
   switchableOrganizations: [Organization!]
+  "Which of the signed-in user's organizations owns the object a link points at, so a link opened while another organization is active can offer the switch. publicId is the object's public id. Null when the object does not exist, belongs to an organization the user is not a member of (or whose membership is disabled), or the caller is an API key: indistinguishable on purpose, in the answer and in the work done. Action and run authorizations count only for the user who was asked. Membership is the only check: a non-null answer does not mean the user's role can read the object."
+  linkTarget(kind: LinkTargetKind!, publicId: String!): Organization
   "The organization's web defaults: the provider and payer each web tool uses for Barry, and what an agent's web tool starts with when it is first added. Readable by any authenticated caller of the organization, API keys included; holds providers and connection ids, never a credential."
   webDefaults: OrganizationWebDefaults
   "The organization's run_code setting: what code Barry and MCP clients run may reach, and what a newly attached agent run_code tool starts with. A run with no internet and no package installs runs without asking; any other setting asks first (a standing approval can cover it). Readable by any authenticated caller of the organization."
