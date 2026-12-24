@@ -126,6 +126,7 @@ enum EnvironmentBuildStatus {
 
 enum EnvironmentLanguage {
   Bash
+  Node
   Python
 }
 
@@ -346,6 +347,8 @@ input EnvironmentSpecInput {
   setupCommands: [String!]
   "Small (default: 2 vCPU, 1 GiB), Medium or Large"
   size: EnvironmentSize
+  "npm packages for Node.js code: a name with an optional version, like lodash or @aws-sdk/client-s3@^3.700.0. No URLs"
+  npmPackages: [String!]
 }
 
 input FormSubmissionInput {
@@ -1205,6 +1208,8 @@ type AiChatMutations {
   renameChat(chatId: Long!, name: String!): WorkflowChat
   "Delete a chat and its transcript"
   deleteChat(chatId: Long!): Boolean
+  "Delete the sandbox a Barry chat's code runs in, with its variables and files. The next run starts a new one. False when there was none."
+  resetCodeSession(chatId: Long!): Boolean
   "Revoke one of the signed-in user's standing approvals; matching calls ask again from the next one"
   revokeApprovalGrant(approvalGrantId: Long!): Boolean
   "Revoke every standing approval the signed-in user holds in this organization"
@@ -1829,6 +1834,16 @@ type BillingCheckoutReturn {
   level: Int
 }
 
+type BillingComputeMeter {
+  periodStart: ZonedDateTime!
+  periodEnd: ZonedDateTime!
+  usedMinutes: Float!
+  includedMinutes: Int
+  overageActive: Boolean!
+  enforced: Boolean!
+  projectedExhaustion: ZonedDateTime
+}
+
 type BillingCreditsAdded {
   included: Long!
   purchased: Long!
@@ -1926,6 +1941,7 @@ type BillingUsageMeters {
   runs: BillingRunsUsage!
   honeydrops: BillingCreditsUsage
   recentPeriods: [BillingUsagePeriod!]!
+  compute: BillingComputeMeter
 }
 
 type BillingUsagePeriod {
@@ -2473,6 +2489,8 @@ type Environment {
   createdAt: String!
   updatedAt: String!
   usages: [EnvironmentUsage!]!
+  keepWarm: Boolean!
+  warmSandboxes: Int
 }
 
 type EnvironmentBuild {
@@ -2495,6 +2513,8 @@ type EnvironmentMutations {
   deleteEnvironment(publicId: String!): Boolean
   "Pin (keep built, never evicted for idleness) or unpin an environment. Pinning counts against the plan's pinned-environment limit (a BILLING_ERROR past it); unpinning is refused with ENVIRONMENT_IN_USE while an endpoint or Tool release, a released agent or the organization's code default uses it. Requires canManageEnvironments."
   setEnvironmentPinned(publicId: String!, "true pins, false unpins" pinned: Boolean!): Environment
+  "Keep a sandbox warm for the endpoints that run code in this environment, so a call does not wait for one to start. Kept only while they are being called, up to the plan's number of warm sandboxes. Needs canManageEnvironments."
+  setEnvironmentKeepWarm(publicId: String!, "true keeps a sandbox started while its endpoints are called" keepWarm: Boolean!): Environment
 }
 
 type EnvironmentQueries {
@@ -2511,6 +2531,7 @@ type EnvironmentSpec {
   systemPackages: [String!]!
   setupCommands: [String!]!
   size: EnvironmentSize!
+  npmPackages: [String!]!
 }
 
 type EnvironmentUsage {
@@ -2817,6 +2838,8 @@ type IntegrationQueries {
   listAiModels(provider: String!): [AiModelInfo!]
   "Whether the Honeybase-owned Google OAuth app is configured on this server"
   googleOAuthAvailable: Boolean
+  "Whether Honeybase's Salesforce app is configured on this server, and the link a Salesforce admin uses to install it. A customer's own External Client App needs neither."
+  salesforceOAuth: SalesforceOAuthInfo
   "Live schema introspection (tables, columns, primary keys, unique keys) of a Postgres/MySQL/OracleDB integration's database, for the Fetch SQL / Mutate SQL editors. Requires an enabled SQL integration in the caller's organization. For the organization database use orgDatabaseSchema."
   sqlIntegrationSchema(integrationId: Long!): OrgDbSchema
   "A saved browser login's state: status, who logged in and when, last use, and whether a browser session is using it now (requires canManageIntegrations). Never the browser profile itself"
@@ -2982,6 +3005,10 @@ type McpConnectionQueries {
   listMcpConnectionTools(integrationId: Long!): [McpToolContract!]
   "Worst-case cost of suggesting tiers for up to 20 tools with an AI connection and model, for a run budget; makes no model call (requires canManageIntegrations)"
   estimateMcpTierSuggestions(integrationId: Long!, toolNames: [String!]!, aiIntegrationId: Long!, model: String!): McpTierSuggestionEstimate
+  "Every connection a workflow MCP Tool node can call tools through: the MCP connections, then the connections that bring native tools (Sheets, Slack, SQL, ...), each with its source (Mcp or Native). No tools, URLs or secrets (requires an agent permission, canBuildWorkflows or canManageIntegrations)"
+  listWorkflowToolConnections: [WorkflowToolConnection!]
+  "One connection's tools for a workflow MCP Tool node. source Mcp: the approved pinned MCP contracts (as listMcpConnectionTools). source Native: the native tool contracts, toolName being the native tool key the node stores (requires an agent permission, canBuildWorkflows or canManageIntegrations)"
+  listWorkflowToolContracts(integrationId: Long!, "Mcp or Native" source: String!): [McpToolContract!]
 }
 
 type McpConnectionSummary {
@@ -3066,6 +3093,8 @@ type McpToolContract {
   outputSchema: String
   inputSchemaHash: String!
   title: String
+  source: String
+  spendsCredits: Boolean
 }
 
 type McpToolListing {
@@ -3516,6 +3545,7 @@ type OrgStripeAccount {
   appSalesNote: String
   feeCollection: String
   oxxo: StripeOxxo
+  paymentMethodConfigId: String
 }
 
 type Organization {
@@ -3593,6 +3623,8 @@ type OrganizationMutations {
   setCodeDefaults(network: NetworkLevel!, allowedDomains: [String!]!, packageRegistries: Boolean!, "Secrets and integrations a code run may read. Omitted keeps the stored list; an empty list removes them all. Adding one needs canListSecrets or canManageSecrets (org secrets) or canManageIntegrations (integrations)" secrets: [CodeSecretAttachmentInput!], "The code environment Barry's and MCP's runs start from, by public id. Omitted keeps the stored one; an empty string returns to the Honeybase base" environment: String): OrganizationCodeDefaults
   "Set the Honeydrops AI hosting policy. Requires Owner or Admin role; API keys cannot write it. Applies to later inference calls, including existing agents and workflows."
   setAiHostingPolicy(policy: AiHostingPolicy!): OrganizationAiHosting
+  "Set the organization's daily allowance of residential-proxy traffic on Honeybase's Browserbase key, in MB per UTC day; omit mb (or send null) to return to the deployment's default. Requires Owner or Admin role; API keys cannot write it. A proxied session on Honeybase's key is refused once today's settled traffic plus a fixed reservation for each session still open reaches it."
+  setProxyDailyAllowance("The daily allowance in MB, from 0 to the deployment's maximum (`proxyTraffic.maxDailyCapMb`). Null returns to the deployment default." mb: Int): ProxyTraffic
   "Set where this organization's operators work. Requires Owner or Admin role; API keys cannot write it. Refused unless agent mode is available to the organization and the operator shell is switched on for this deployment."
   setOperatorHome(home: OperatorHome!): OrganizationAgentModeAccess
   "Record the signed-in member's onboarding step in this organization (agent mode). Writes only the caller's own row. Refused for API keys, unless agent mode is available to the organization, and for a step that is not 1 to 40 lowercase letters and underscores."
@@ -3619,6 +3651,7 @@ type OrganizationPlan {
   seatsOverLimit: Boolean!
   countedMembers: [BillingSeatMember!]
   runMeter: BillingRunMeter
+  computeMeter: BillingComputeMeter
   trialExpiryEnforced: Boolean!
   provider: String!
   checkoutAvailable: Boolean!
@@ -3649,6 +3682,8 @@ type OrganizationQueries {
   codeDefaults: OrganizationCodeDefaults
   "Honeydrops AI hosting policy; BYOK connections are unaffected. Missing stored setting defaults to NoTraining."
   aiHosting: OrganizationAiHosting
+  "Residential-proxy traffic on Honeybase's Browserbase key: its price (charged per GB in Honeydrops), the organization's daily allowance (UTC day) and, for callers who may see usage, today's traffic. Readable by any authenticated member."
+  proxyTraffic: ProxyTraffic
   "What the agent mode deployment switches allow for this organization, and where its operators and builders start. Computed on the server; readable by any authenticated caller of the organization."
   agentModeAccess: OrganizationAgentModeAccess
   "Where the signed-in member is in this organization's onboarding (agent mode), or null when they have not started it or agent mode is not available to the organization. Not for API keys."
@@ -3716,8 +3751,8 @@ type OrganizeTag {
 }
 
 type PaymentsMutations {
-  "Create a new Stripe account for this organization (Stripe-hosted onboarding) and return the onboarding URL to open. Requires canManageBilling, a paid plan and no connected account. The account belongs to the organization and has the full Stripe Dashboard."
-  createStripeAccount: String
+  "Create a new Stripe account for this organization (Stripe-hosted onboarding) and return the onboarding URL to open. Requires canManageBilling, a paid plan and no connected account. The account belongs to the organization and has the full Stripe Dashboard. `country` picks the account's country from `settings.createCountries`; Stripe never changes it later."
+  createStripeAccount("Two-letter country (ISO 3166-1 alpha-2) of the business, one of `settings.createCountries`. Omitted: the first of them." country: String): String
   "A fresh Stripe onboarding URL for an account created through Honeybase (each link works once, for a few minutes). Accounts linked from an existing Stripe account are updated in their own Stripe Dashboard instead. Requires canManageBilling."
   stripeOnboardingLink: String
   "Read the connected account's readiness from Stripe now and return the updated settings. Requires canManageBilling."
@@ -3779,6 +3814,10 @@ type PlanLimits {
   rolloverMultiple: Int!
   storageBytes: Long
   pinnedEnvironments: Int
+  computeMinutes: Int
+  sandboxWallSeconds: Int
+  concurrentSandboxes: Int
+  warmPoolSandboxes: Int
 }
 
 type PlaybookAsks {
@@ -4039,6 +4078,19 @@ type ProcessSubscriptions {
   watchRun(runId: String!): [RunWorkflowDataGql!]
   "Subscribe to real-time run-status changes for a process (the Run History list)"
   watchProcessRuns(processId: Long!, includeTestRuns: Boolean): [RunSummary!]
+}
+
+type ProxyTraffic {
+  available: Boolean!
+  usdPerGb: Float!
+  honeydropsPerGb: Float!
+  dailyCapMb: Int!
+  defaultDailyCapMb: Int!
+  maxDailyCapMb: Int!
+  custom: Boolean!
+  usedBytes: Long
+  resetsAt: Long!
+  canEdit: Boolean!
 }
 
 type Queries {
@@ -4324,6 +4376,11 @@ type RunWorkflowDataGql {
   runNodes: [KVStringRunNodeGql!]!
   runId: String!
   phase: String!
+}
+
+type SalesforceOAuthInfo {
+  houseAvailable: Boolean!
+  installUrl: String
 }
 
 type ScheduleMutations {
@@ -5206,6 +5263,16 @@ type WorkflowTask {
   agentState: String
   agentSessionId: Long
   agentKickoffAt: ZonedDateTime
+}
+
+type WorkflowToolConnection {
+  integrationId: Long!
+  publicId: String!
+  name: String!
+  integrationType: String!
+  enabled: Boolean!
+  source: String!
+  needsAuthorization: Boolean!
 }
 
 type WorkspaceFolderGql {
