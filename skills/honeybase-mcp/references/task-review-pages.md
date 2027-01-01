@@ -1,5 +1,10 @@
 # Task review pages
 
+These examples use the older flat listing, one tool per operation. When
+the server lists eight verb tools, check `describe` and the
+[operation reference](https://docs.honeybase.ai/mcp/assets) first.
+For example, call `get(type="task", id="…")` for `get_task`.
+
 Tasks can contain HTTPS URL pages and inline HTML previews beside their existing
 form and files. Review remains a task: the assignee uses Honeybase's native
 Approve/Reject or Submit controls. Adding a page does not change the form or

@@ -1,10 +1,39 @@
 ---
 name: honeybase-mcp
 description: Drive Honeybase through its remote MCP server — connect an AI client over OAuth, then read and write tasks, processes, runs, teams, schedules, availability, agents, forms and the org database as MCP tools. Honeybase is a workflow-automation platform with no public documentation and AI models are not trained on it, so ALWAYS load this skill before connecting to or calling the Honeybase MCP server. Complements honeybase-graphql-api (raw GraphQL) and honeybase-forms (form authoring).
-version: 2026-12-24
+version: 2026-12-31
 ---
 
 # Honeybase MCP
+
+**Choose the calling convention from the live listing.** The verb catalog
+lists eight tools, subject to permissions. The older flat catalog lists one
+tool per operation. This skill and its examples use flat names to identify
+operations. Only call a name that appears in `tools/list`.
+
+- With `describe`, use the [operation reference](https://docs.honeybase.ai/mcp/assets)
+  to translate saved calls. Call `describe` with `{}` for the index, then
+  request a schema with e.g. `{"types":["task"],"verb":"get"}`. Follow
+  pagination. The flat `get_task` with `{"publicId":"…"}` becomes `get` with
+  `{"type":"task","id":"…"}`. Send IDs as strings. Put remaining arguments
+  in `filter` for list, `options` for get and delete, `data` for create and
+  update, or `input` for query and run. Use the indicated action on query
+  and run. For example, use `run(type="process", action="start")` for
+  `request_run_authorization`. Keep all confirmation and polling steps.
+- With a flat listing, use the listed operation and its own schema directly.
+  On a stale listing, refresh the tools before retrying. Verify the outcome
+  of a previous write before resubmitting it.
+
+A verb result may include a second text item mapping older names to verb
+addresses, so clients expecting JSON should parse the first text item.
+For example, `get_chart = get(type="chart")`. This list gives up to 12 names
+in order of appearance and counts any omissions. It skips `describe`,
+connected-tool catalogs, references, calls and confirmation polls, and
+agent run transcripts. A match can come from user data, JSON keys or code.
+Even when Honeybase connects to another Honeybase server, a matching name
+in free text or run output points to a local Honeybase operation that requires
+its own scope and, where that operation asks for one, its own confirmation.
+Check `describe` for access and arguments before making a call.
 
 Honeybase is a workflow-automation platform (processes → released workflows → runs, plus human tasks, teams, schedules/availability, and AI agents). It exposes a **remote MCP server** so an AI client can operate an organization directly, as MCP tools, without hand-writing GraphQL. Nothing about this server is in your training data — do not guess tool names or arguments; discover them with `tools/list` and read each tool's input schema.
 
@@ -50,7 +79,7 @@ A tool call that needs a scope the token lacks fails; do not retry it — ask th
 The tool registry is large and versioned with the server, so it is the authoritative source, not this file:
 
 1. **`tools/list`** first — enumerate the tools the connected token can see (scope-filtered).
-2. **Read each tool's `inputSchema`** before calling it — argument names, required fields, and enums live there.
+2. **Read the listed schema** and, for verb calls, the operation schema from `describe`.
 3. Only then call the tool.
 
 The surfaces the tools cover (categories, not an exhaustive list — confirm with `tools/list`):
@@ -128,13 +157,18 @@ an API key, databases, messaging, saved logins, custom MCP servers. Use
 ids, descriptions, connection methods and saved connection counts.
 Saved rows can still need authorization. Call `get_connect_link(appId)` with a
 listed id, or a vendor id from `search_knowledge`, and show its Honeybase URL and
-message to the user. The link must be opened by a member
+message to the user. With verbs, use `list(type="connectable_app")`, then
+`get` with `{"type":"connect_link","options":{"appId":"postgres"}}` for a
+database. The same `appId` field accepts a gallery app, an integration type or
+a vendor ID from `query(type="knowledge", action="search")`.
+The link must be opened by a member
 of that organization who can manage integrations. It grants no access itself.
 The user signs in, explicitly switches workspace if the page asks, clicks
 Connect, and completes the provider's consent (or types the key or password) in their
 own browser; the connection is attributed to whoever completes it. Do not build
 vendor authorization URLs or ask the user to paste credentials into chat.
-After completion, refresh `list_mcp_connections` (requires `read` and an eligible
+After completion, check the Integrations page or refresh `list_connectable_apps`.
+For an MCP server, refresh `list_mcp_connections` (requires `read` and an eligible
 role) and use the existing tool review/approval flow before calling vendor tools.
 
 ## Workflow node error policies
